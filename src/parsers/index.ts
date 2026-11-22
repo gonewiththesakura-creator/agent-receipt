@@ -4,6 +4,7 @@ import { join, basename } from "node:path";
 import { parseClaudeFile } from "./claude.js";
 import { parseCodexFile } from "./codex.js";
 import { parseGeminiFile } from "./gemini.js";
+import { parseCursorFile } from "./cursor.js";
 import type { ParseResult } from "../types.js";
 
 export function defaultClaudeDir(): string {
@@ -17,6 +18,13 @@ export function defaultCodexDir(): string {
 export function defaultGeminiDir(): string {
   return join(homedir(), ".gemini", "tmp");
 }
+
+/** Directory holding the Cursor hook log written by hooks/log-cursor-usage.mjs. */
+export function defaultCursorDir(): string {
+  return join(homedir(), ".agent-receipt");
+}
+
+export const CURSOR_USAGE_FILE = "cursor-usage.jsonl";
 
 function walkJsonl(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
@@ -84,20 +92,26 @@ function walkSessionFiles(dir: string, out: string[] = []): string[] {
  * Parser order for one file, by filename. Gemini session files are
  * tried as Gemini first: a Codex-shaped parser would otherwise
  * misread a Gemini message's `tokens.cached` as a cache-only Codex
- * entry. Everything else is tried Claude, then Codex, then Gemini.
+ * entry. The Cursor hook log is tried as Cursor first: the other
+ * parsers find no entries in it anyway, but Cursor-first keeps the
+ * file's agent unambiguous. Everything else is tried Claude, then
+ * Codex, then Gemini, then Cursor.
  */
-export function parsersForFile(file: string): Array<"claude" | "codex" | "gemini"> {
+export function parsersForFile(file: string): Array<"claude" | "codex" | "gemini" | "cursor"> {
   const name = basename(file);
-  if (name.startsWith("session-") || file.endsWith(".json")) {
-    return ["gemini", "claude", "codex"];
+  if (name.startsWith("cursor-usage")) {
+    return ["cursor", "claude", "codex", "gemini"];
   }
-  return ["claude", "codex", "gemini"];
+  if (name.startsWith("session-") || file.endsWith(".json")) {
+    return ["gemini", "claude", "codex", "cursor"];
+  }
+  return ["claude", "codex", "gemini", "cursor"];
 }
 
 export function parseWithOrder(
   file: string,
   project: string | undefined,
-  order: Array<"claude" | "codex" | "gemini">,
+  order: Array<"claude" | "codex" | "gemini" | "cursor">,
 ): ParseResult {
   for (const kind of order) {
     const r =
@@ -105,7 +119,9 @@ export function parseWithOrder(
         ? parseClaudeFile(file, project)
         : kind === "codex"
           ? parseCodexFile(file, project)
-          : parseGeminiFile(file, project);
+          : kind === "gemini"
+            ? parseGeminiFile(file, project)
+            : parseCursorFile(file, project);
     if (r.entries.length > 0) return r;
   }
   // No parser found entries: report the first parser's skipped count
@@ -115,7 +131,9 @@ export function parseWithOrder(
       ? parseClaudeFile(file, project)
       : order[0] === "codex"
         ? parseCodexFile(file, project)
-        : parseGeminiFile(file, project);
+        : order[0] === "gemini"
+          ? parseGeminiFile(file, project)
+          : parseCursorFile(file, project);
   return first;
 }
 
@@ -135,7 +153,7 @@ function projectOfGemini(file: string): string | undefined {
 
 export interface DiscoverOptions {
   logDir?: string;
-  agent?: "claude" | "codex" | "gemini" | "all";
+  agent?: "claude" | "codex" | "gemini" | "cursor" | "all";
 }
 
 /** Read every session log under the default (or given) directories. Read-only. */
@@ -181,6 +199,19 @@ export function discoverLogs(opts: DiscoverOptions = {}): ParseResult {
     const dir = opts.logDir ?? defaultGeminiDir();
     for (const f of walkGemini(dir)) {
       const r = parseGeminiFile(f, projectOfGemini(f));
+      entries.push(...r.entries);
+      skippedLines += r.skippedLines;
+      files.push(...r.files);
+    }
+  }
+  if (agent === "cursor" || agent === "all") {
+    // The Cursor hook log lives in ~/.agent-receipt, not in a session
+    // tree: a single JSONL file, read directly. With --log-dir it is
+    // picked up by the walk above (parsersForFile routes
+    // cursor-usage*.jsonl to the Cursor parser first).
+    if (!opts.logDir) {
+      const f = join(defaultCursorDir(), CURSOR_USAGE_FILE);
+      const r = parseCursorFile(f);
       entries.push(...r.entries);
       skippedLines += r.skippedLines;
       files.push(...r.files);

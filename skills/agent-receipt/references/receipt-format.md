@@ -10,7 +10,7 @@
 
 | 字段 | 含义 | 解释时怎么用 |
 |---|---|---|
-| `agent` | `claude` 或 `codex` | 说明收据是哪个 agent 的 |
+| `agent` | `claude`、`codex`、`gemini` 或 `cursor` | 说明收据是哪个 agent 的 |
 | `sessionId` / `project` | 会话与项目 | 定位是哪一次会话 |
 | `models` | 会话里出现过的模型 | 说明涉及哪些模型 |
 | `entryCount` / `skippedLines` | 消息条数 / 跳过的坏行数 | 跳过的行数要如实提，不要略过 |

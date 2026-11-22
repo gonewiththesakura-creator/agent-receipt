@@ -21,7 +21,9 @@ by context cache rewrites, silent model switches, and subscription quota
 burned by session resumes — and budget alerts are not hard caps.
 
 `agent-receipt` parses the session logs already on your machine
-(Claude Code, Codex CLI, and Gemini CLI), and gives you three things:
+(Claude Code, Codex CLI, Gemini CLI — and Cursor, via a hook that
+captures the per-turn token counts Cursor itself never writes to
+disk), and gives you three things:
 
 1. **A receipt** — per-session cost, split into fresh input / cache
    read / cache write / output, with cache rewrites and subagent work
@@ -39,7 +41,7 @@ git clone https://github.com/gonewiththesakura-creator/agent-receipt.git
 cd agent-receipt && npm install && npm run build
 node dist/cli.js daily
 
-# Receipt for today (reads ~/.claude/projects, ~/.codex/sessions, and ~/.gemini/tmp)
+# Receipt for today (reads ~/.claude/projects, ~/.codex/sessions, ~/.gemini/tmp, and the Cursor hook log ~/.agent-receipt/cursor-usage.jsonl)
 node dist/cli.js daily
 # Weekly report: the 3 most expensive sessions of the last 7 days, each with its main cost driver
 node dist/cli.js weekly [--date YYYY-MM-DD] [--days N] [--out ./reports]
@@ -186,7 +188,16 @@ node dist/cli.js statusline
   figure already includes cached tokens, so the fresh input is
   input − cached (ccusage's rule — otherwise the same tokens would be
   counted twice); thinking tokens bill at the output rate and are
-  added to output.
+  added to output. Cursor: there is no transcript parser, because
+  Cursor writes no token counts to disk — its CLI transcripts carry
+  no timestamps, token counts, or tool results, and the IDE's
+  state.vscdb rarely carries token counts either. Instead
+  `hooks/log-cursor-usage.mjs`, registered as an `afterAgentResponse`
+  hook in `~/.cursor/hooks.json` (see `hooks/cursor-hooks.example.json`),
+  captures the per-turn token counts from the hook payload and appends
+  them to `~/.agent-receipt/cursor-usage.jsonl`, which
+  `daily --agent cursor` reads. Only the four token numbers plus ids
+  are logged — never prompt or response text.
 - **Pricing.** `src/pricing/prices.ts` is a versioned table
   (current version `2026-11-20`, verified that day against the
   Anthropic, OpenAI, and Google pricing pages) of published list prices. It
@@ -198,6 +209,10 @@ node dist/cli.js statusline
   reports tokens only. Two Gemini caveats, both in the table header:
   Gemini 2.5 Pro is priced at its ≤200k-token rate (above 200k it
   costs more), and Gemini 3.6/3.8 Flash rates double on 2027-01-01.
+  Cursor is tokens-only by design: Cursor bills through its own
+  subscription usage pool, not the model vendor's list price, so a
+  Cursor turn is never priced at the vendor rate even when its model
+  id matches a table row.
   Dollar figures are **estimates at published
   list prices, not your invoice**.
   A model with no price in the table reports token counts only and says
@@ -267,6 +282,18 @@ Read this before relying on the tool:
   Claude Code hooks run around tool calls, not around the model's choice
   of model, so a switch cannot be vetoed mid-flight by a hook. Do not
   configure the hook expecting confirmation prompts.
+- **Cursor is hook-only, editor-only, and tokens-only.** Cursor
+  writes no token counts to disk, so there is no Cursor transcript
+  parser: usage appears only if you install
+  `hooks/log-cursor-usage.mjs` as an `afterAgentResponse` hook, and
+  only for turns in the Cursor editor (interactive mode). Cursor CLI
+  non-interactive runs do not emit `afterAgentResponse` at all, and
+  subagent turns carry no token counts in hooks, so both are invisible
+  to this tool — a Cursor receipt is a lower bound, not the whole
+  bill. Cursor entries report token counts only, never dollars
+  (Cursor bills through its own pool, not vendor list prices), and
+  the model id may be absent from the hook payload, in which case the
+  receipt says so.
 - **Log formats change.** Vendors change local log shapes and prices
   without notice. Unknown lines are skipped and counted; unknown models
   report tokens only. If a vendor changes its format, receipts may go
@@ -299,7 +326,9 @@ Node >= 20. No runtime dependencies; TypeScript is a dev dependency only.
 - **v0.2** (in development): Claude Code skill + plugin marketplace (plus
   Codex / Cursor plugin manifests), deterministic /
   explanation layer split, Gemini CLI parser (done 2026-11-20),
-  Cursor parser (still to do), idle
+  Cursor hook capture (done 2026-11-21 — a transcript parser is
+  impossible, Cursor writes no token counts to disk; the hook log
+  is the only source), idle
   auto-compact suggestions, Claude Code 状态栏 statusline.
   Weekly report (`weekly`: the three most expensive sessions of the
   window, each with its main cost driver) is done.

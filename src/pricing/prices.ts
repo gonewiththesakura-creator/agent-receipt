@@ -46,6 +46,16 @@
  *   - Claude Haiku 5.5: its price depends on prompt length (up to
  *     100k tokens vs over 100k), which a receipt cannot attribute per
  *     request, so it stays tokens-only rather than guessed.
+ *   - Cursor (any model): Cursor bills through its own subscription
+ *     usage pool / usage-based billing, not the model vendor's list
+ *     price, so a Cursor entry must never be priced at the vendor
+ *     rate even when its model id matches a table row (e.g. a Cursor
+ *     turn on claude-sonnet-4-5 is not a $3/$15 Anthropic API call).
+ *     priceFor()/costOf()/cacheWriteCost() return null for
+ *     agent === "cursor"; Cursor receipts report tokens only. No
+ *     per-token Cursor price table was verified (the cursor.com
+ *     pricing page fetch on 2026-11-21 returned the wrong product's
+ *     page), so none is invented here.
  *   - Claude Sonnet 5 input/output are derived from the same page's
  *     Batch table (batch is a flat 50% discount: $1/$5 batch implies
  *     $2/$10 standard); the cache columns come from its main row.
@@ -139,8 +149,20 @@ const TABLE: Array<{ prefix: string; prices: ModelPrices }> = [
   { prefix: "gemini-2.5-flash", prices: { input: 0.3, cacheWrite: 0, cacheRead: 0.03, output: 2.5 } },
 ];
 
-export function priceFor(model: string | undefined): ModelPrices | null {
+/**
+ * Price row for a model, or null when the model is unpriced.
+ *
+ * `agent` matters: a Cursor entry is never priced, even when its model
+ * id matches a table row — Cursor bills through its own pool, not the
+ * vendor's list price, so pricing it at the vendor rate would invent
+ * a dollar figure. Callers that have a LogEntry pass e.agent.
+ */
+export function priceFor(
+  model: string | undefined,
+  agent?: string,
+): ModelPrices | null {
   if (!model) return null;
+  if (agent === "cursor") return null;
   const lower = model.toLowerCase();
   // Never guess from a family fallback for these: their price depends on
   // something the receipt cannot see (e.g. Haiku 5.5's prompt-length tier).
@@ -157,8 +179,9 @@ export function priceFor(model: string | undefined): ModelPrices | null {
 export function costOf(
   model: string | undefined,
   usage: { input: number; cacheWrite: number; cacheRead: number; output: number },
+  agent?: string,
 ): number | null {
-  const p = priceFor(model);
+  const p = priceFor(model, agent);
   if (!p) return null;
   const perMillion = 1_000_000;
   return (
@@ -171,8 +194,12 @@ export function costOf(
 }
 
 /** Cache-write-only cost (used by the resume forecast). Null if price unknown. */
-export function cacheWriteCost(model: string | undefined, tokens: number): number | null {
-  const p = priceFor(model);
+export function cacheWriteCost(
+  model: string | undefined,
+  tokens: number,
+  agent?: string,
+): number | null {
+  const p = priceFor(model, agent);
   if (!p) return null;
   return (tokens * p.cacheWrite) / 1_000_000;
 }

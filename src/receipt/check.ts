@@ -32,7 +32,7 @@ export function findModelSwitches(entries: LogEntry[]): ModelSwitch[] {
     for (let i = seg.from; i < seg.to; i++) {
       const e = entries[i];
       segTokens += totalTokens(e.usage);
-      const c = costOf(e.model, e.usage);
+      const c = costOf(e.model, e.usage, e.agent);
       if (c === null) segCost = null;
       else if (segCost !== null) segCost += c;
     }

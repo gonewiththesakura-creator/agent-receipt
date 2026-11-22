@@ -51,9 +51,9 @@ export function forecastResume(
   const cacheExpired = idleMinutes === null ? null : idleMinutes * 60000 > ttl;
 
   const estimatedResumeCostUsd = cacheExpired
-    ? cacheWriteCost(last.model, context)
-    : cacheWriteCost(last.model, context); // same formula; the difference is warm vs cold below
-  const p = priceFor(last.model);
+    ? cacheWriteCost(last.model, context, last.agent)
+    : cacheWriteCost(last.model, context, last.agent); // same formula; the difference is warm vs cold below
+  const p = priceFor(last.model, last.agent);
   const warmCacheCostUsd =
     p && cacheExpired === false ? (context * p.cacheRead) / 1_000_000 : null;
   // If the cache has expired, the resume pays the full cache-write price.

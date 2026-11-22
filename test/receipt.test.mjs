@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -16,6 +16,7 @@ const fixtures = join(here, "fixtures");
 const { parseClaudeFile } = await import("../dist/parsers/claude.js");
 const { parseCodexFile } = await import("../dist/parsers/codex.js");
 const { parseGeminiFile } = await import("../dist/parsers/gemini.js");
+const { parseCursorFile } = await import("../dist/parsers/cursor.js");
 const { buildReceipt } = await import("../dist/receipt/receipt.js");
 const { forecastResume } = await import("../dist/receipt/forecast.js");
 const { findModelSwitches } = await import("../dist/receipt/check.js");
@@ -143,6 +144,116 @@ test("CLI daily reads a Gemini session from --log-dir", async () => {
   ]);
   assert.match(stdout, /Agent:\s+gemini/);
   assert.match(stdout, /\$0\.0704/);
+});
+
+// --- 2c. Cursor hook log: the only source of Cursor token counts ---
+// Cursor writes no token counts to disk, so usage comes from the hook
+// log written by hooks/log-cursor-usage.mjs. The fixture has 3 usable
+// turns, one malformed line, and one token-less `stop` line.
+test("cursor parser: hook log lines become cursor entries", () => {
+  const r = parseCursorFile(join(fixtures, "cursor-usage.jsonl"));
+  assert.equal(r.entries.length, 3);
+  assert.equal(r.skippedLines, 2); // malformed line + token-less stop line
+  assert.ok(r.entries.every((e) => e.agent === "cursor"));
+  assert.ok(r.entries.every((e) => e.subagent === false));
+  assert.equal(r.entries[0].model, "claude-sonnet-4-5");
+  assert.equal(r.entries[0].sessionId, "conv-1");
+  assert.equal(r.entries[0].project, "my-app");
+  assert.equal(r.entries[1].model, undefined); // hook payload may carry no model
+  assert.equal(r.entries[2].model, "gpt-5-codex");
+  assert.equal(r.entries[2].project, "other-app");
+  const receipt = buildReceipt(r.entries, { skippedLines: r.skippedLines });
+  assert.equal(receipt.usage.input, 14500);
+  assert.equal(receipt.usage.output, 3300);
+  assert.equal(receipt.usage.cacheRead, 52000);
+  assert.equal(receipt.usage.cacheWrite, 1500);
+});
+
+test("cursor entries are never priced, even when the model id matches a table row", () => {
+  // claude-sonnet-4-5 is $3/$15 at Anthropic list prices, but a Cursor
+  // turn on it is billed through Cursor's own pool, not the vendor rate.
+  assert.deepEqual(priceFor("claude-sonnet-4-5"), { input: 3, cacheWrite: 3.75, cacheRead: 0.3, output: 15 });
+  assert.equal(priceFor("claude-sonnet-4-5", "cursor"), null);
+  assert.equal(
+    costOf("claude-sonnet-4-5", { input: 10000, cacheWrite: 0, cacheRead: 0, output: 2000 }, "cursor"),
+    null,
+  );
+  const r = parseCursorFile(join(fixtures, "cursor-usage.jsonl"));
+  const receipt = buildReceipt(r.entries);
+  assert.equal(receipt.costUsd, null); // tokens only, never a guessed dollar figure
+  assert.deepEqual(receipt.unknownPriceModels.sort(), ["claude-sonnet-4-5", "gpt-5-codex"]);
+});
+
+test("CLI daily reads a Cursor hook log from --log-dir", async () => {
+  const { stdout } = await execFileAsync(process.execPath, [
+    cli,
+    "daily",
+    "--date",
+    "2026-11-21",
+    "--log-dir",
+    fixtures,
+  ]);
+  assert.match(stdout, /Agent:\s+cursor/);
+  assert.match(stdout, /Total:\s+71,300/);
+  assert.match(stdout, /unknown \(price not in table\)/);
+  assert.match(stdout, /token counts only/);
+});
+
+test("cursor hook: logs token numbers only, answers {}, ignores stop events", () => {
+  const home = mkdtempSync(join(tmpdir(), "agent-receipt-cursor-hook-"));
+  const hook = join(root, "hooks", "log-cursor-usage.mjs");
+  const logFile = join(home, ".agent-receipt", "cursor-usage.jsonl");
+  // spawnSync, not execFile: execFile's `input` option never delivers
+  // stdin EOF to the child in this environment (verified 2026-11-21:
+  // the child hangs until timeout), while spawnSync ends stdin cleanly.
+  const runHook = (payload) =>
+    spawnSync(process.execPath, [hook], {
+      input: typeof payload === "string" ? payload : JSON.stringify(payload),
+      env: { ...process.env, HOME: home },
+      encoding: "utf8",
+      timeout: 10000,
+    });
+  // A full afterAgentResponse payload: text carries a fake secret that
+  // must never reach the log file.
+  const out = runHook({
+    hook_event_name: "afterAgentResponse",
+    conversation_id: "conv-9",
+    generation_id: "gen-9",
+    model: "claude-sonnet-4-5",
+    workspace_roots: ["/home/u/work/my-app"],
+    text: "here is the secret DO-NOT-LOG-12345",
+    input_tokens: 1000,
+    output_tokens: 200,
+    cache_read_tokens: 5000,
+    cache_write_tokens: 100,
+  });
+  assert.equal(out.status, 0);
+  assert.equal(out.stdout, "{}");
+  const logged = readFileSync(logFile, "utf8");
+  assert.ok(!logged.includes("DO-NOT-LOG-12345"), "hook must never log prompt/response text");
+  const line = JSON.parse(logged.trim());
+  assert.equal(line.input_tokens, 1000);
+  assert.equal(line.output_tokens, 200);
+  assert.equal(line.cache_read_tokens, 5000);
+  assert.equal(line.cache_write_tokens, 100);
+  assert.equal(line.conversation_id, "conv-9");
+  assert.equal(line.model, "claude-sonnet-4-5");
+  assert.equal(line.project, "my-app");
+  // A stop event carries no tokens: nothing new is logged.
+  const out2 = runHook({
+    hook_event_name: "stop",
+    conversation_id: "conv-9",
+    status: "completed",
+    loop_count: 1,
+  });
+  assert.equal(out2.status, 0);
+  assert.equal(out2.stdout, "{}");
+  assert.equal(readFileSync(logFile, "utf8"), logged);
+  // Garbage on stdin: still answers {} and exits 0, logs nothing new.
+  const out3 = runHook("not json at all");
+  assert.equal(out3.status, 0);
+  assert.equal(out3.stdout, "{}");
+  assert.equal(readFileSync(logFile, "utf8"), logged);
 });
 
 // --- 3. Resume forecast ---

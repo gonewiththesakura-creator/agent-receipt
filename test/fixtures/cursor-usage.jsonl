@@ -1,0 +1,5 @@
+{"ts":"2026-11-21T09:00:00.000Z","event":"afterAgentResponse","conversation_id":"conv-1","generation_id":"gen-1","model":"claude-sonnet-4-5","project":"my-app","input_tokens":10000,"output_tokens":2000,"cache_read_tokens":50000,"cache_write_tokens":1000}
+{"ts":"2026-11-21T09:05:00.000Z","event":"afterAgentResponse","conversation_id":"conv-1","generation_id":"gen-2","project":"my-app","input_tokens":500,"output_tokens":300,"cache_read_tokens":0,"cache_write_tokens":0}
+this line is not json
+{"ts":"2026-11-21T09:06:00.000Z","event":"stop","conversation_id":"conv-1","status":"completed","loop_count":2}
+{"ts":"2026-11-21T09:10:00.000Z","event":"afterAgentResponse","conversation_id":"conv-2","generation_id":"gen-9","model":"gpt-5-codex","project":"other-app","input_tokens":4000,"output_tokens":1000,"cache_read_tokens":2000,"cache_write_tokens":500}

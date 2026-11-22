@@ -97,7 +97,7 @@ export function buildReceipt(
     usage.cacheWrite += u.cacheWrite;
     usage.cacheRead += u.cacheRead;
 
-    const c = costOf(e.model, u);
+    const c = costOf(e.model, u, e.agent);
     if (c === null) {
       costUsd = null;
       if (e.model) unknownPriceModels.add(e.model);
@@ -136,14 +136,14 @@ export function buildReceipt(
     if (isRewrite) {
       cacheRewriteTokens += u.cacheWrite;
       cacheRewriteCount++;
-      const rc = costOf(e.model, { input: 0, output: 0, cacheWrite: u.cacheWrite, cacheRead: 0 });
+      const rc = costOf(e.model, { input: 0, output: 0, cacheWrite: u.cacheWrite, cacheRead: 0 }, e.agent);
       if (rc === null) cacheRewriteCostUsd = null;
       else if (cacheRewriteCostUsd !== null) cacheRewriteCostUsd += rc;
     }
     // Resume: first entry after a >TTL gap that rewrites cache.
     if (gap > ttl && u.cacheWrite > 0) {
       resumeCount++;
-      const rc = costOf(e.model, { input: 0, output: 0, cacheWrite: u.cacheWrite, cacheRead: 0 });
+      const rc = costOf(e.model, { input: 0, output: 0, cacheWrite: u.cacheWrite, cacheRead: 0 }, e.agent);
       if (rc === null) resumeCostUsd = null;
       else if (resumeCostUsd !== null) resumeCostUsd += rc;
     }
@@ -158,7 +158,7 @@ export function buildReceipt(
     for (let i = seg.from; i < seg.to; i++) {
       const e = entries[i];
       segTokens += totalTokens(e.usage);
-      const c = costOf(e.model, e.usage);
+      const c = costOf(e.model, e.usage, e.agent);
       if (c === null) segCost = null;
       else if (segCost !== null) segCost += c;
     }

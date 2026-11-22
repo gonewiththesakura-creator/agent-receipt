@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { parseClaudeFile } from "./parsers/claude.js";
 import { parseCodexFile } from "./parsers/codex.js";
 import { parseGeminiFile } from "./parsers/gemini.js";
+import { parseCursorFile } from "./parsers/cursor.js";
 import { discoverLogs, groupBySession, parsersForFile, parseWithOrder } from "./parsers/index.js";
 import { readFileSync } from "node:fs";
 import { buildReceipt } from "./receipt/receipt.js";
@@ -30,12 +31,12 @@ function usage(): string {
   return `agent-receipt ${VERSION} — a cost receipt for AI coding agents (local-first)
 
 Usage:
-  agent-receipt daily [--date YYYY-MM-DD] [--agent claude|codex|gemini|all] [--log-dir DIR]
-  agent-receipt monthly [--month YYYY-MM] [--agent claude|codex|gemini|all] [--log-dir DIR]
-  agent-receipt weekly [--date YYYY-MM-DD] [--days N] [--agent claude|codex|gemini|all] [--log-dir DIR] [--out DIR]
+  agent-receipt daily [--date YYYY-MM-DD] [--agent claude|codex|gemini|cursor|all] [--log-dir DIR]
+  agent-receipt monthly [--month YYYY-MM] [--agent claude|codex|gemini|cursor|all] [--log-dir DIR]
+  agent-receipt weekly [--date YYYY-MM-DD] [--days N] [--agent claude|codex|gemini|cursor|all] [--log-dir DIR] [--out DIR]
   agent-receipt session <id> [--log-dir DIR]
   agent-receipt receipt [--file PATH] [--log-dir DIR] [--out DIR]
-  agent-receipt statusline [--file PATH] [--log-dir DIR] [--agent claude|codex|gemini|all] [--no-cost]
+  agent-receipt statusline [--file PATH] [--log-dir DIR] [--agent claude|codex|gemini|cursor|all] [--no-cost]
   agent-receipt explain --file receipt.json   explain a receipt (rule-based; numbers only from the receipt)
   agent-receipt check [--file PATH] [--log-dir DIR]        model-switch report
   agent-receipt resume --forecast --file PATH [--ttl-minutes N]
@@ -53,7 +54,7 @@ interface Flags {
   date?: string;
   month?: string;
   days?: number;
-  agent?: "claude" | "codex" | "gemini" | "all";
+  agent?: "claude" | "codex" | "gemini" | "cursor" | "all";
   logDir?: string;
   file?: string;
   out?: string;
@@ -90,7 +91,7 @@ function parseFlags(args: string[]): { flags: Flags; rest: string[] } {
   return { flags, rest };
 }
 
-function loadEntries(flags: Flags, agentHint?: "claude" | "codex" | "gemini"): ParseResult {
+function loadEntries(flags: Flags, agentHint?: "claude" | "codex" | "gemini" | "cursor"): ParseResult {
   if (flags.file) {
     // First guess: explicit hint, else a "codex" filename means Codex
     // (a Claude-shaped parser would otherwise misread Codex lines,
@@ -100,7 +101,9 @@ function loadEntries(flags: Flags, agentHint?: "claude" | "codex" | "gemini"): P
         ? parseCodexFile(flags.file)
         : agentHint === "gemini"
           ? parseGeminiFile(flags.file)
-          : parseClaudeFile(flags.file);
+          : agentHint === "cursor" || (agentHint === undefined && flags.file.includes("cursor-usage"))
+            ? parseCursorFile(flags.file)
+            : parseClaudeFile(flags.file);
     if (first.entries.length > 0) return first;
     // First guess found nothing: try the other parsers in filename
     // order, so a Gemini session passed as --file is not misread as

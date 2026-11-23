@@ -1,6 +1,6 @@
 ---
 name: agent-receipt
-description: "当用户问 AI 编程会话花了多少钱、为什么这么贵、怎么控成本时使用：为 Claude Code、Codex、Gemini CLI 或 Cursor 会话生成成本收据、解释贵的原因、预测 resume 成本、报告模型切换、或给会话加硬性上限。触发场景包括“这次会话花了多少钱”“为什么这么贵”“缓存重写花了多少”“resume 一下要多少钱”“帮我把这次会话成本控在 5 美元内”“有没有偷偷换模型”。不要在用户只问通用计费规则、只想看厂商账单、或讨论与成本无关的编码问题时触发；也不要在没有本地会话日志时编造收据。Cursor 只有 token 数、没有美元金额（见下文“Cursor”）。"
+description: "当用户问 AI 编程会话花了多少钱、为什么这么贵、怎么控成本、换了模型或装了省 token 插件后到底省了多少时使用：为 Claude Code、Codex、Gemini CLI 或 Cursor 会话生成成本收据、解释贵的原因、预测 resume 成本、报告模型切换、对比两个时期的收据、或给会话加硬性上限。触发场景包括“这次会话花了多少钱”“为什么这么贵”“缓存重写花了多少”“resume 一下要多少钱”“帮我把这次会话成本控在 5 美元内”“有没有偷偷换模型”“上周比这周贵多少”。不要在用户只问通用计费规则、只想看厂商账单、或讨论与成本无关的编码问题时触发；也不要在没有本地会话日志时编造收据。Cursor 只有 token 数、没有美元金额（见下文“Cursor”）。"
 license: MIT
 compatibility: 需要 Node.js >= 20 与本地 Claude Code（~/.claude/projects）、Codex（~/.codex/sessions）、Gemini CLI（~/.gemini/tmp）会话日志或 Cursor hook 日志（~/.agent-receipt/cursor-usage.jsonl）；只读解析，不联网、不上传。
 ---
@@ -29,6 +29,7 @@ Cursor 只有 token 数、没有美元金额（见下文“Cursor”）。
 | 看今天 / 本周 / 本月 / 某会话的收据 | `node scripts/receipt.mjs daily`、`weekly`、`monthly`、`session <id>` 或 `receipt --file <会话 .jsonl>`，见 `scripts/receipt.mjs` |
 | 只看某一个 agent 的收据 | 同上加 `--agent gemini`（`claude|codex|gemini|cursor|all`，默认 all；Gemini 日志在 `~/.gemini/tmp/<项目>/chats/session-*.jsonl`；Cursor 日志在 `~/.agent-receipt/cursor-usage.jsonl`，见下文“Cursor”） |
 | 问“这周最贵的是什么” | `node scripts/receipt.mjs weekly [--date YYYY-MM-DD] [--days N]`：窗口内最贵的 3 个会话，各带主因 |
+| 问“换了模型 / 装了省 token 插件后到底省了多少” | `node scripts/receipt.mjs compare --before-date <日期> --after-date <日期>`，或 `compare --before <收据 A.json> --after <收据 B.json>`：逐项差值 + 一句话结论与最大省钱项；任一边没有标价时只比 token，不编美元 |
 | 问“为什么这么贵” | 先出收据（同上），再 `node scripts/explain.mjs --receipt <receipt.json>`，只解释收据里的数字 |
 | 问“resume 一下要多少钱” | `node scripts/receipt.mjs resume --forecast --file <会话 .jsonl>` |
 | 问“有没有偷偷换模型” | `node scripts/receipt.mjs check --file <会话 .jsonl>` |

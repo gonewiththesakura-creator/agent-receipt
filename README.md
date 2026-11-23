@@ -53,6 +53,9 @@ node dist/cli.js session <id>
 node dist/cli.js receipt --out ./receipts
 # Receipt for one session file
 node dist/cli.js receipt --file ~/.claude/projects/my-proj/<session>.jsonl
+# Did a change actually save anything? Compare two days, or two receipt files
+node dist/cli.js compare --before-date 2026-11-15 --after-date 2026-11-22
+node dist/cli.js compare --before ./before/receipt.json --after ./after/receipt.json
 # What will resuming this session cost?
 node dist/cli.js resume --forecast --file <session>.jsonl
 # Where did model switches burn money?
@@ -173,6 +176,28 @@ node dist/cli.js statusline
 - 显示规则：美元两位小数；有模型不在标价表里时不显示美元，只显示
   token 数并提示 `no $ price`；缓存重写占比 ≥20% 才显示 `N% rewrite`；
   模型切换后段成本占比 ≥15% 才显示 `switch +$X.XX`。
+
+## Before / after comparison
+
+Switched models, installed a token-saving plugin, started compacting
+before pausing — did it actually save anything? `compare` diffs two
+receipts (two dates built from local logs, or two `receipt.json` files
+written by `receipt --out`) and reports the change per metric, with a
+one-line verdict naming the biggest driver:
+
+```bash
+node dist/cli.js compare --before-date 2026-11-15 --after-date 2026-11-22
+node dist/cli.js compare --before ./before/receipt.json --after ./after/receipt.json
+```
+
+Both sides are deterministic receipts, so the delta is a comparison of
+two measured receipts, not an estimate of savings. If either side has
+an unknown dollar total (a model with no price in the table, or a
+Cursor tokens-only receipt), the dollar rows say "unknown" and the
+verdict falls back to tokens — it never invents a price. This is also
+how to check a third party's savings claim (for example a plugin
+advertising "-31% token quota"): run your own receipts before and
+after, and compare them.
 
 ## How it works
 
@@ -331,7 +356,9 @@ Node >= 20. No runtime dependencies; TypeScript is a dev dependency only.
   is the only source), idle
   auto-compact suggestions, Claude Code 状态栏 statusline.
   Weekly report (`weekly`: the three most expensive sessions of the
-  window, each with its main cost driver) is done.
+  window, each with its main cost driver) is done. Before/after
+  comparison (`compare`: two dates or two receipt files, with the
+  biggest saving driver named) is done 2026-11-22.
 - **v1.0**: team roll-up from exported receipts, price-table freshness
   checks, export compatible with ccusage-style reports.
 

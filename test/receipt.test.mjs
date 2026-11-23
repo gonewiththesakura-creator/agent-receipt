@@ -25,6 +25,7 @@ const { renderStatusline, compactTokens } = await import("../dist/receipt/status
 const { priceFor, costOf, PRICE_TABLE_VERSION } = await import("../dist/pricing/prices.js");
 const { buildWeeklyReport, weeklyWindow, topDriverOf } = await import("../dist/receipt/weekly.js");
 const { renderWeeklyText } = await import("../dist/receipt/render.js");
+const { compareReceipts, renderComparisonText } = await import("../dist/receipt/compare.js");
 
 const approx = (a, b, eps = 1e-9) =>
   assert.ok(a !== null && Math.abs(a - b) < eps, `expected ${b}, got ${a}`);
@@ -706,4 +707,89 @@ test("price table: Gemini rows priced from Google's page, flash-lite is not flas
   assert.equal(priceFor("gemini-9-unknown"), null);
   assert.equal(priceFor("gemini-3.1-pro-preview"), null);
   approx(costOf("gemini-2.5-pro", { input: 1_000_000, cacheWrite: 0, cacheRead: 0, output: 1_000_000 }), 11.25);
+});
+
+// --- Compare: before / after receipts ---
+// Full fixture: $0.7140, 228,800 tokens, 1 cache rewrite ($0.1875).
+// First two messages only: $0.2730 (0.2475 + 0.0255), 113,500 tokens, no rewrite.
+test("compareReceipts diffs cost, tokens and cache rewrites, and names the driver", () => {
+  const full = parseClaudeFile(join(fixtures, "claude-session.jsonl"));
+  const before = buildReceipt(full.entries);
+  const after = buildReceipt(full.entries.slice(0, 2));
+  const c = compareReceipts(before, after, { before: "full", after: "first-two" });
+  assert.equal(c.costKnown, true);
+  const byLabel = Object.fromEntries(c.metrics.map((m) => [m.label, m]));
+  approx(byLabel["Total cost (estimate)"].delta, -0.441);
+  assert.ok(Math.abs(byLabel["Total cost (estimate)"].deltaPct - -61.8) < 0.05);
+  assert.equal(byLabel["Total tokens"].delta, -115300);
+  assert.equal(byLabel["Cache rewrite cost"].delta, -0.1875);
+  assert.equal(byLabel["Cache rewrite tokens"].delta, -50000);
+  assert.equal(byLabel["Model switches"].delta, -1);
+  assert.equal(c.driver, "cache rewrites");
+  assert.match(c.verdict, /cost \$0\.4410 less than before \(-61\.8%\)/);
+  assert.match(c.verdict, /Biggest driver: cache rewrites/);
+  const text = renderComparisonText(c);
+  assert.match(text, /before \/ after comparison/i);
+  assert.match(text, /Verdict: After cost/);
+});
+
+test("compareReceipts with an unknown-price receipt compares on tokens, not dollars", () => {
+  const claude = buildReceipt(parseClaudeFile(join(fixtures, "claude-session.jsonl")).entries);
+  const codex = buildReceipt(parseCodexFile(join(fixtures, "codex-session.jsonl")).entries);
+  assert.equal(codex.costUsd, null);
+  const c = compareReceipts(claude, codex, { before: "claude", after: "codex" });
+  assert.equal(c.costKnown, false);
+  const cost = c.metrics.find((m) => m.label === "Total cost (estimate)");
+  assert.equal(cost.delta, null);
+  assert.equal(c.driver, null);
+  assert.match(c.verdict, /Dollar comparison unavailable/);
+  assert.match(c.verdict, /tokens/);
+  assert.match(renderComparisonText(c), /unknown/);
+});
+
+test("compareReceipts of a receipt with itself reports no change", () => {
+  const r = buildReceipt(parseClaudeFile(join(fixtures, "claude-session.jsonl")).entries);
+  const c = compareReceipts(r, r, { before: "a", after: "a" });
+  assert.ok(c.metrics.every((m) => m.delta === 0));
+  assert.match(c.verdict, /No cost change/);
+});
+
+test("CLI compare --before/--after reads two receipt JSON files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-receipt-compare-"));
+  const full = parseClaudeFile(join(fixtures, "claude-session.jsonl"));
+  const before = buildReceipt(full.entries);
+  const after = buildReceipt(full.entries.slice(0, 2));
+  const beforePath = join(dir, "before.json");
+  const afterPath = join(dir, "after.json");
+  writeFileSync(beforePath, JSON.stringify(before), "utf8");
+  writeFileSync(afterPath, JSON.stringify(after), "utf8");
+  const { stdout } = await execFileAsync(process.execPath, [
+    cli, "compare", "--before", beforePath, "--after", afterPath,
+  ]);
+  assert.match(stdout, /before \/ after comparison/i);
+  assert.match(stdout, /After cost \$0\.4410 less than before/);
+  assert.match(stdout, /Biggest driver: cache rewrites/);
+});
+
+test("CLI compare --before-date/--after-date builds both receipts from logs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-receipt-compare-dates-"));
+  const line = (ts, input, output) =>
+    JSON.stringify({ type: "assistant", timestamp: ts, sessionId: "s-cmp", message: { model: "claude-sonnet-4-5", usage: { input_tokens: input, output_tokens: output, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }) + "\n";
+  writeFileSync(join(dir, "day1.jsonl"), line("2026-11-15T10:00:00Z", 10000, 2000));
+  writeFileSync(join(dir, "day2.jsonl"), line("2026-11-22T10:00:00Z", 1000, 500));
+  const { stdout } = await execFileAsync(process.execPath, [
+    cli, "compare",
+    "--before-date", "2026-11-15", "--after-date", "2026-11-22",
+    "--log-dir", dir,
+  ]);
+  assert.match(stdout, /Before: 2026-11-15/);
+  assert.match(stdout, /After:  2026-11-22/);
+  // Day 1: (10000*3 + 2000*15)/1e6 = $0.0600; day 2: (1000*3 + 500*15)/1e6 = $0.0105.
+  assert.match(stdout, /After cost \$0\.0495 less than before/);
+});
+
+test("CLI compare with neither files nor dates exits 2", () => {
+  const r = spawnSync(process.execPath, [cli, "compare"], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /Usage: agent-receipt compare/);
 });

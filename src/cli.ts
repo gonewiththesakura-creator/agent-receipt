@@ -21,6 +21,7 @@ import { forecastResume } from "./receipt/forecast.js";
 import { findModelSwitches } from "./receipt/check.js";
 import { renderReceiptText, renderForecastText, renderWeeklyText, writeReceiptFiles, writeWeeklyFiles } from "./receipt/render.js";
 import { buildWeeklyReport } from "./receipt/weekly.js";
+import { compareReceipts, renderComparisonText } from "./receipt/compare.js";
 import { renderStatusline } from "./receipt/statusline.js";
 import { runWithCap } from "./cap/cap.js";
 import type { LogEntry, ParseResult } from "./types.js";
@@ -38,6 +39,8 @@ Usage:
   agent-receipt receipt [--file PATH] [--log-dir DIR] [--out DIR]
   agent-receipt statusline [--file PATH] [--log-dir DIR] [--agent claude|codex|gemini|cursor|all] [--no-cost]
   agent-receipt explain --file receipt.json   explain a receipt (rule-based; numbers only from the receipt)
+  agent-receipt compare --before receipt-a.json --after receipt-b.json
+  agent-receipt compare --before-date YYYY-MM-DD --after-date YYYY-MM-DD [--agent claude|codex|gemini|cursor|all] [--log-dir DIR]
   agent-receipt check [--file PATH] [--log-dir DIR]        model-switch report
   agent-receipt resume --forecast --file PATH [--ttl-minutes N]
   agent-receipt run --cap <usd> [--quota-pct N --quota-tokens N] [--log-dir DIR] [--out DIR] -- <command...>
@@ -64,6 +67,10 @@ interface Flags {
   ttlMinutes?: number;
   forecast?: boolean;
   noCost?: boolean;
+  before?: string;
+  after?: string;
+  beforeDate?: string;
+  afterDate?: string;
 }
 
 function parseFlags(args: string[]): { flags: Flags; rest: string[] } {
@@ -85,6 +92,10 @@ function parseFlags(args: string[]): { flags: Flags; rest: string[] } {
     else if (a === "--ttl-minutes") flags.ttlMinutes = Number(next());
     else if (a === "--forecast") flags.forecast = true;
     else if (a === "--no-cost") flags.noCost = true;
+    else if (a === "--before") flags.before = next();
+    else if (a === "--after") flags.after = next();
+    else if (a === "--before-date") flags.beforeDate = next();
+    else if (a === "--after-date") flags.afterDate = next();
     else if (a === "--") rest.push(...args.slice(i + 1));
     else rest.push(a);
   }
@@ -273,6 +284,70 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
     return 0;
+  }
+
+  if (cmd === "compare") {
+    // Before / after: did a change (model switch, token-saving plugin,
+    // compacting) actually save anything? Two modes: two receipt JSON
+    // files, or two dates built from local logs. Either side may be
+    // tokens-only (cost unknown); the comparison still works on tokens.
+    const loadReceiptJson = (path: string): unknown => {
+      try {
+        return JSON.parse(readFileSync(path, "utf8"));
+      } catch {
+        console.error(`Cannot read receipt JSON: ${path}`);
+        return undefined;
+      }
+    };
+    const isReceiptJson = (v: unknown): v is Parameters<typeof compareReceipts>[0] =>
+      !!v &&
+      typeof v === "object" &&
+      "usage" in v &&
+      typeof (v as { usage: unknown }).usage === "object" &&
+      (v as { usage: Record<string, unknown> }).usage !== null &&
+      ["input", "output", "cacheWrite", "cacheRead"].every(
+        (k) => typeof (v as { usage: Record<string, unknown> }).usage[k] === "number",
+      );
+    if (flags.before && flags.after) {
+      const b = loadReceiptJson(flags.before);
+      const a = loadReceiptJson(flags.after);
+      if (b === undefined || a === undefined) return 2;
+      if (!isReceiptJson(b) || !isReceiptJson(a)) {
+        console.error("Not a receipt JSON file: expected the receipt.json written by `receipt --out`.");
+        return 2;
+      }
+      console.log(
+        renderComparisonText(compareReceipts(b, a, { before: flags.before, after: flags.after })),
+      );
+      return 0;
+    }
+    if (flags.beforeDate && flags.afterDate) {
+      const r = loadEntries(flags);
+      const beforeEntries = filterByDate(r.entries, flags.beforeDate);
+      const afterEntries = filterByDate(r.entries, flags.afterDate);
+      if (beforeEntries.length === 0 || afterEntries.length === 0) {
+        console.log(
+          `No log entries found for ${beforeEntries.length === 0 ? flags.beforeDate : flags.afterDate}. Nothing to compare — no data was invented.`,
+        );
+        return 0;
+      }
+      const beforeReceipt = buildReceipt(beforeEntries, { skippedLines: r.skippedLines });
+      const afterReceipt = buildReceipt(afterEntries, { skippedLines: r.skippedLines });
+      console.log(
+        renderComparisonText(
+          compareReceipts(beforeReceipt, afterReceipt, {
+            before: flags.beforeDate,
+            after: flags.afterDate,
+          }),
+        ),
+      );
+      return 0;
+    }
+    console.error(
+      "Usage: agent-receipt compare --before receipt-a.json --after receipt-b.json\n" +
+        "   or: agent-receipt compare --before-date YYYY-MM-DD --after-date YYYY-MM-DD [--agent ...] [--log-dir DIR]",
+    );
+    return 2;
   }
 
   if (cmd === "check") {

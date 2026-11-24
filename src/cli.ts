@@ -16,12 +16,14 @@ import { parseCursorFile } from "./parsers/cursor.js";
 import { discoverLogs, groupBySession, parsersForFile, parseWithOrder } from "./parsers/index.js";
 import { readFileSync } from "node:fs";
 import { buildReceipt } from "./receipt/receipt.js";
+import type { Receipt } from "./receipt/receipt.js";
 import { explainReceipt, verifyExplanation } from "./explain/index.js";
 import { forecastResume } from "./receipt/forecast.js";
 import { findModelSwitches } from "./receipt/check.js";
 import { renderReceiptText, renderForecastText, renderWeeklyText, writeReceiptFiles, writeWeeklyFiles } from "./receipt/render.js";
 import { buildWeeklyReport } from "./receipt/weekly.js";
 import { compareReceipts, renderComparisonText } from "./receipt/compare.js";
+import { priceTableStalenessWarning } from "./pricing/prices.js";
 import { renderStatusline } from "./receipt/statusline.js";
 import { runWithCap } from "./cap/cap.js";
 import type { LogEntry, ParseResult } from "./types.js";
@@ -291,6 +293,17 @@ async function main(argv: string[]): Promise<number> {
     // compacting) actually save anything? Two modes: two receipt JSON
     // files, or two dates built from local logs. Either side may be
     // tokens-only (cost unknown); the comparison still works on tokens.
+    // A $ comparison is only as fresh as the older of the two receipts'
+    // price tables, so the warning is judged on that older version.
+    const staleCompareWarning = (before: Receipt, after: Receipt): string | null => {
+      const version = [before.priceTableVersion, after.priceTableVersion]
+        .filter((v): v is string => typeof v === "string")
+        .sort()[0];
+      return priceTableStalenessWarning(
+        version,
+        before.costUsd !== null && after.costUsd !== null,
+      );
+    };
     const loadReceiptJson = (path: string): unknown => {
       try {
         return JSON.parse(readFileSync(path, "utf8"));
@@ -317,7 +330,9 @@ async function main(argv: string[]): Promise<number> {
         return 2;
       }
       console.log(
-        renderComparisonText(compareReceipts(b, a, { before: flags.before, after: flags.after })),
+        renderComparisonText(compareReceipts(b, a, { before: flags.before, after: flags.after }), {
+          priceTableWarning: staleCompareWarning(b, a),
+        }),
       );
       return 0;
     }
@@ -339,6 +354,7 @@ async function main(argv: string[]): Promise<number> {
             before: flags.beforeDate,
             after: flags.afterDate,
           }),
+          { priceTableWarning: staleCompareWarning(beforeReceipt, afterReceipt) },
         ),
       );
       return 0;

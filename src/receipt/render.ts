@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import type { Receipt } from "./receipt.js";
 import type { ResumeForecast } from "./forecast.js";
 import type { WeeklyReport } from "./weekly.js";
+import { PRICE_TABLE_VERSION, priceTableStalenessWarning } from "../pricing/prices.js";
 
 function usd(n: number | null): string {
   return n === null ? "unknown (price not in table)" : `$${n.toFixed(4)}`;
@@ -11,7 +12,7 @@ function row(label: string, value: string, width = 22): string {
   return `${label.padEnd(width)} ${value}`;
 }
 
-export function renderReceiptText(r: Receipt): string {
+export function renderReceiptText(r: Receipt, now: Date = new Date()): string {
   const lines: string[] = [];
   lines.push("agent-receipt — session cost receipt");
   lines.push("=".repeat(52));
@@ -65,10 +66,12 @@ export function renderReceiptText(r: Receipt): string {
   }
   lines.push(r.estimateNote);
   lines.push(`Price table version: ${r.priceTableVersion}`);
+  const stale = priceTableStalenessWarning(r.priceTableVersion, r.costUsd !== null, now);
+  if (stale) lines.push(stale);
   return lines.join("\n");
 }
 
-export function renderReceiptMarkdown(r: Receipt): string {
+export function renderReceiptMarkdown(r: Receipt, now: Date = new Date()): string {
   const md: string[] = [];
   md.push("# Cost receipt");
   md.push("");
@@ -104,10 +107,12 @@ export function renderReceiptMarkdown(r: Receipt): string {
   if (r.unknownPriceModels.length > 0) {
     md.push(`> No price in the table for: ${r.unknownPriceModels.join(", ")} — token counts only for those models.`);
   }
+  const stale = priceTableStalenessWarning(r.priceTableVersion, r.costUsd !== null, now);
+  if (stale) md.push(`> ${stale}`);
   return md.join("\n");
 }
 
-export function renderForecastText(f: ResumeForecast): string {
+export function renderForecastText(f: ResumeForecast, now: Date = new Date()): string {
   const lines: string[] = [];
   lines.push("agent-receipt — resume forecast");
   lines.push("=".repeat(52));
@@ -123,10 +128,16 @@ export function renderForecastText(f: ResumeForecast): string {
   lines.push(`Recommendation: ${f.recommendation}`);
   lines.push("");
   lines.push("Estimate at published list prices, not your invoice.");
+  const forecastStale = priceTableStalenessWarning(
+    PRICE_TABLE_VERSION,
+    f.estimatedResumeCostUsd !== null || f.warmCacheCostUsd !== null,
+    now,
+  );
+  if (forecastStale) lines.push(forecastStale);
   return lines.join("\n");
 }
 
-export function renderWeeklyText(w: WeeklyReport): string {
+export function renderWeeklyText(w: WeeklyReport, now: Date = new Date()): string {
   const lines: string[] = [];
   lines.push(`agent-receipt — weekly report (${w.startDate} to ${w.endDate}, ${w.days} days)`);
   lines.push("=".repeat(52));
@@ -168,10 +179,12 @@ export function renderWeeklyText(w: WeeklyReport): string {
   lines.push("");
   lines.push("Estimate at published list prices, not your invoice.");
   lines.push(`Price table version: ${w.priceTableVersion}`);
+  const stale = priceTableStalenessWarning(w.priceTableVersion, w.totalCostUsd !== null, now);
+  if (stale) lines.push(stale);
   return lines.join("\n");
 }
 
-export function renderWeeklyMarkdown(w: WeeklyReport): string {
+export function renderWeeklyMarkdown(w: WeeklyReport, now: Date = new Date()): string {
   const md: string[] = [];
   md.push(`# Weekly cost report (${w.startDate} to ${w.endDate})`);
   md.push("");
@@ -193,6 +206,8 @@ export function renderWeeklyMarkdown(w: WeeklyReport): string {
   });
   md.push("");
   md.push(`> Estimate at published list prices, not your invoice. Price table version: ${w.priceTableVersion}.`);
+  const stale = priceTableStalenessWarning(w.priceTableVersion, w.totalCostUsd !== null, now);
+  if (stale) md.push(`> ${stale}`);
   return md.join("\n");
 }
 

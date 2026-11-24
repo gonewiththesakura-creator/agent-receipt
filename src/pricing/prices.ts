@@ -87,6 +87,43 @@ export const PRICE_TABLE_SOURCE =
   "before relying on any figure.";
 
 /**
+ * Price-table freshness: a table is only as honest as its last
+ * verification. Vendor prices change — Gemini 3.6/3.8 Flash rates double
+ * on 2027-01-01, and Opus 4.5–4.8 were once 3x too high in this very
+ * table — and a stale table silently produces wrong dollars. Reports
+ * therefore warn once the table is older than this many days. The
+ * check is local (no network, no fetch), and a tokens-only report
+ * never warns: it carries no dollar figure to distrust.
+ */
+export const PRICE_TABLE_MAX_AGE_DAYS = 30;
+
+/** Whole days between a price-table version date and `asOf` (default: now). */
+export function priceTableAgeDays(version: string, asOf: Date = new Date()): number {
+  const verified = new Date(`${version}T00:00:00Z`);
+  if (Number.isNaN(verified.getTime())) return 0;
+  return Math.max(0, Math.floor((asOf.getTime() - verified.getTime()) / 86_400_000));
+}
+
+/**
+ * One-line staleness warning for a report built from `version`, or null
+ * when the table is fresh, the version is unparsable, or the report has
+ * no dollar figures.
+ */
+export function priceTableStalenessWarning(
+  version: string | undefined,
+  hasDollarFigures: boolean,
+  asOf: Date = new Date(),
+): string | null {
+  if (!hasDollarFigures || !version) return null;
+  const days = priceTableAgeDays(version, asOf);
+  if (days <= PRICE_TABLE_MAX_AGE_DAYS) return null;
+  return (
+    `Warning: price table v${version} is ${days} days old — vendor prices may have ` +
+    `changed since it was verified; check the vendor pricing page before relying on $ figures.`
+  );
+}
+
+/**
  * Prefixes that must never fall through to a family price: their price
  * depends on something a receipt cannot see, so guessing would be worse
  * than reporting tokens only. Checked before TABLE in priceFor().

@@ -296,6 +296,12 @@ Read this before relying on the tool:
 - **Estimates, not bills.** Dollar figures use a versioned list-price
   table. Your invoice may differ (discounts, different TTLs, plan
   changes). The table version is printed on every receipt.
+- **Prices go stale.** The bundled price table is verified against
+  vendor pages on the date printed on every receipt. Once it is more
+  than 30 days old, receipts, weekly reports, forecasts and
+  comparisons print a warning to re-check vendor prices before
+  trusting $ figures. Tokens-only reports never warn — they carry no
+  dollars to distrust. The check is local; nothing is fetched.
 - **The cap can be one request late.** `run --cap` polls log files, so
   a request that starts just before the cap is hit may still complete.
   It is a local enforcement aid, not a mathematical guarantee of zero
@@ -360,7 +366,9 @@ Node >= 20. No runtime dependencies; TypeScript is a dev dependency only.
   comparison (`compare`: two dates or two receipt files, with the
   biggest saving driver named) is done 2026-11-22.
 - **v1.0**: team roll-up from exported receipts, price-table freshness
-  checks, export compatible with ccusage-style reports.
+  checks (staleness warning done 2026-11-23 — receipts warn once the
+  table is over 30 days old; no network fetch), export compatible with
+  ccusage-style reports.
 
 ## Support & consulting
 

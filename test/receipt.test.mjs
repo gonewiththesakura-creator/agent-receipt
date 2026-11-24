@@ -22,9 +22,9 @@ const { forecastResume } = await import("../dist/receipt/forecast.js");
 const { findModelSwitches } = await import("../dist/receipt/check.js");
 const { explainReceipt, verifyExplanation, explainWithLlm } = await import("../dist/explain/index.js");
 const { renderStatusline, compactTokens } = await import("../dist/receipt/statusline.js");
-const { priceFor, costOf, PRICE_TABLE_VERSION } = await import("../dist/pricing/prices.js");
+const { priceFor, costOf, PRICE_TABLE_VERSION, PRICE_TABLE_MAX_AGE_DAYS, priceTableAgeDays, priceTableStalenessWarning } = await import("../dist/pricing/prices.js");
 const { buildWeeklyReport, weeklyWindow, topDriverOf } = await import("../dist/receipt/weekly.js");
-const { renderWeeklyText } = await import("../dist/receipt/render.js");
+const { renderWeeklyText, renderWeeklyMarkdown, renderReceiptText, renderReceiptMarkdown, renderForecastText } = await import("../dist/receipt/render.js");
 const { compareReceipts, renderComparisonText } = await import("../dist/receipt/compare.js");
 
 const approx = (a, b, eps = 1e-9) =>
@@ -792,4 +792,97 @@ test("CLI compare with neither files nor dates exits 2", () => {
   const r = spawnSync(process.execPath, [cli, "compare"], { encoding: "utf8" });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /Usage: agent-receipt compare/);
+});
+
+// --- Price-table staleness warning ---
+// The table is only as honest as its last verification: vendor prices
+// change (Gemini Flash doubles 2027-01-01), so reports warn once the
+// table is more than 30 days old. Tokens-only reports never warn.
+test("priceTableAgeDays counts whole days from the version date", () => {
+  assert.equal(PRICE_TABLE_MAX_AGE_DAYS, 30);
+  assert.equal(priceTableAgeDays("2026-11-20", new Date("2026-11-20T12:00:00Z")), 0);
+  assert.equal(priceTableAgeDays("2026-11-20", new Date("2026-12-20T00:00:00Z")), 30);
+  assert.equal(priceTableAgeDays("2026-11-20", new Date("2026-12-21T00:00:00Z")), 31);
+  assert.equal(priceTableAgeDays("not-a-date", new Date("2026-12-21T00:00:00Z")), 0);
+});
+
+test("priceTableStalenessWarning fires only past 30 days and only with dollar figures", () => {
+  assert.equal(priceTableStalenessWarning("2026-11-20", true, new Date("2026-11-23T00:00:00Z")), null);
+  assert.equal(priceTableStalenessWarning("2026-11-20", true, new Date("2026-12-20T00:00:00Z")), null);
+  assert.equal(priceTableStalenessWarning("2026-11-20", false, new Date("2027-01-15T00:00:00Z")), null);
+  assert.equal(priceTableStalenessWarning(undefined, true, new Date("2027-01-15T00:00:00Z")), null);
+  const w = priceTableStalenessWarning("2026-11-20", true, new Date("2026-12-21T00:00:00Z"));
+  assert.match(w, /price table v2026-11-20 is 31 days old/);
+  assert.match(w, /check the vendor pricing page/);
+});
+
+test("renderReceiptText warns on a stale table, stays quiet when fresh", () => {
+  const r = buildReceipt(parseClaudeFile(join(fixtures, "claude-session.jsonl")).entries);
+  assert.notEqual(r.costUsd, null);
+  const fresh = new Date("2026-11-23T00:00:00Z");
+  assert.doesNotMatch(renderReceiptText(r, fresh), /days old/);
+  assert.doesNotMatch(renderReceiptMarkdown(r, fresh), /days old/);
+  const stale = { ...r, priceTableVersion: "2026-09-01" };
+  assert.match(renderReceiptText(stale, fresh), /price table v2026-09-01 is 83 days old/);
+  assert.match(renderReceiptMarkdown(stale, fresh), /price table v2026-09-01 is 83 days old/);
+});
+
+test("renderReceiptText never warns for a tokens-only receipt", () => {
+  const r = buildReceipt(parseCodexFile(join(fixtures, "codex-session.jsonl")).entries);
+  assert.equal(r.costUsd, null);
+  const stale = { ...r, priceTableVersion: "2026-09-01" };
+  assert.doesNotMatch(renderReceiptText(stale, new Date("2026-11-23T00:00:00Z")), /days old/);
+});
+
+test("renderWeeklyText warns only when the window has priced sessions", () => {
+  const entries = [
+    weeklyEntry("s-A", "2026-11-16T10:00:00Z", { input: 10000, output: 2000, cacheWrite: 50000, cacheRead: 0 }),
+  ];
+  const w = buildWeeklyReport(entries, { endDate: "2026-11-18", days: 7 });
+  assert.notEqual(w.totalCostUsd, null);
+  const fresh = new Date("2026-11-23T00:00:00Z");
+  assert.doesNotMatch(renderWeeklyText(w, fresh), /days old/);
+  assert.doesNotMatch(renderWeeklyMarkdown(w, fresh), /days old/);
+  const stale = { ...w, priceTableVersion: "2026-09-01" };
+  assert.match(renderWeeklyText(stale, fresh), /price table v2026-09-01 is 83 days old/);
+  assert.match(renderWeeklyMarkdown(stale, fresh), /price table v2026-09-01 is 83 days old/);
+  const unpriced = buildWeeklyReport(
+    [{ ...weeklyEntry("s-X", "2026-11-17T10:00:00Z", { input: 5000, output: 500, cacheWrite: 0, cacheRead: 0 }), model: "unknown-model-9" }],
+    { endDate: "2026-11-18", days: 7 },
+  );
+  assert.equal(unpriced.totalCostUsd, null);
+  assert.doesNotMatch(renderWeeklyText({ ...unpriced, priceTableVersion: "2026-09-01" }, fresh), /days old/);
+});
+
+test("renderForecastText warns on a stale table when a resume cost exists", () => {
+  const entries = parseClaudeFile(join(fixtures, "claude-session.jsonl")).entries;
+  const f = forecastResume(entries, { nowMs: new Date("2026-11-18T12:00:00Z").getTime() });
+  assert.notEqual(f.estimatedResumeCostUsd, null);
+  assert.doesNotMatch(renderForecastText(f, new Date("2026-11-23T00:00:00Z")), /days old/);
+  assert.match(renderForecastText(f, new Date("2027-02-01T00:00:00Z")), /price table v2026-11-20 is 73 days old/);
+});
+
+test("renderComparisonText carries through a caller-supplied staleness warning", () => {
+  const full = parseClaudeFile(join(fixtures, "claude-session.jsonl"));
+  const c = compareReceipts(buildReceipt(full.entries), buildReceipt(full.entries.slice(0, 2)), { before: "full", after: "first-two" });
+  assert.doesNotMatch(renderComparisonText(c), /days old/);
+  assert.match(
+    renderComparisonText(c, { priceTableWarning: "Warning: price table v2026-09-01 is 83 days old" }),
+    /price table v2026-09-01 is 83 days old/,
+  );
+});
+
+test("CLI compare --before/--after warns when the receipts' table is stale", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-receipt-compare-stale-"));
+  const full = parseClaudeFile(join(fixtures, "claude-session.jsonl"));
+  const before = { ...buildReceipt(full.entries), priceTableVersion: "2026-09-01" };
+  const after = { ...buildReceipt(full.entries.slice(0, 2)), priceTableVersion: "2026-09-01" };
+  const beforePath = join(dir, "before.json");
+  const afterPath = join(dir, "after.json");
+  writeFileSync(beforePath, JSON.stringify(before));
+  writeFileSync(afterPath, JSON.stringify(after));
+  const { stdout } = await execFileAsync(process.execPath, [
+    cli, "compare", "--before", beforePath, "--after", afterPath,
+  ]);
+  assert.match(stdout, /price table v2026-09-01 is \d+ days old/);
 });

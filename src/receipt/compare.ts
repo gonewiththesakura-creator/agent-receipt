@@ -154,7 +154,10 @@ function fmtPct(m: MetricDelta): string {
   return `${sign}${Math.abs(m.deltaPct).toFixed(1)}%`;
 }
 
-export function renderComparisonText(c: ReceiptComparison): string {
+export function renderComparisonText(
+  c: ReceiptComparison,
+  opts: { priceTableWarning?: string | null } = {},
+): string {
   const lines: string[] = [];
   lines.push("agent-receipt — before / after comparison");
   lines.push("=".repeat(68));
@@ -179,5 +182,6 @@ export function renderComparisonText(c: ReceiptComparison): string {
   if (!c.costKnown) {
     lines.push("Dollar rows say \"unknown\" where a model has no price in the table — token counts only for those models.");
   }
+  if (opts.priceTableWarning) lines.push(opts.priceTableWarning);
   return lines.join("\n");
 }

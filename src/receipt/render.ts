@@ -64,6 +64,12 @@ export function renderReceiptText(r: Receipt, now: Date = new Date()): string {
   if (r.unknownPriceModels.length > 0) {
     lines.push(`Note: no price in the table for: ${r.unknownPriceModels.join(", ")} — token counts only for those models.`);
   }
+  if (r.userReportedCost) {
+    lines.push("Note: this receipt includes user-reported costs (manual records) — taken as given, not vendor prices.");
+  }
+  if (r.recordedCost) {
+    lines.push("Note: this receipt includes provider-reported costs (OpenCode) — taken as given, not list-price estimates.");
+  }
   lines.push(r.estimateNote);
   lines.push(`Price table version: ${r.priceTableVersion}`);
   const stale = priceTableStalenessWarning(r.priceTableVersion, r.costUsd !== null, now);
@@ -106,6 +112,12 @@ export function renderReceiptMarkdown(r: Receipt, now: Date = new Date()): strin
   md.push(`> ${r.estimateNote} Price table version: ${r.priceTableVersion}.`);
   if (r.unknownPriceModels.length > 0) {
     md.push(`> No price in the table for: ${r.unknownPriceModels.join(", ")} — token counts only for those models.`);
+  }
+  if (r.userReportedCost) {
+    md.push("> This receipt includes user-reported costs (manual records) — taken as given, not vendor prices.");
+  }
+  if (r.recordedCost) {
+    md.push("> This receipt includes provider-reported costs (OpenCode) — taken as given, not list-price estimates.");
   }
   const stale = priceTableStalenessWarning(r.priceTableVersion, r.costUsd !== null, now);
   if (stale) md.push(`> ${stale}`);

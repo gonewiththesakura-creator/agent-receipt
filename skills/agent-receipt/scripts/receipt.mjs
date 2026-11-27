@@ -13,6 +13,7 @@
  *   node scripts/receipt.mjs check --file <会话 .jsonl>
  *   node scripts/receipt.mjs compare --before-date <日期> --after-date <日期>
  *   node scripts/receipt.mjs compare --before <收据 A.json> --after <收据 B.json>
+ *   node scripts/receipt.mjs export --format ccusage [--since <日期>] [--until <日期>] [--out <文件>]
  *   node scripts/receipt.mjs run --cap 5 -- claude
  */
 import { spawnSync } from "node:child_process";

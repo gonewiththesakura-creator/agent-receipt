@@ -6,14 +6,16 @@
  * process is `run --cap`, which the user explicitly asks for.
  * No network calls, no uploads, no API keys.
  */
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseClaudeFile } from "./parsers/claude.js";
 import { parseCodexFile } from "./parsers/codex.js";
 import { parseGeminiFile } from "./parsers/gemini.js";
 import { parseCursorFile } from "./parsers/cursor.js";
-import { discoverLogs, groupBySession, parsersForFile, parseWithOrder } from "./parsers/index.js";
+import { parseManualFile } from "./parsers/manual.js";
+import { parseOpencodeFile } from "./parsers/opencode.js";
+import { discoverLogs, groupBySession, parsersForFile, parseWithOrder, defaultCursorDir, MANUAL_USAGE_FILE } from "./parsers/index.js";
 import { readFileSync } from "node:fs";
 import { buildReceipt } from "./receipt/receipt.js";
 import type { Receipt } from "./receipt/receipt.js";
@@ -23,7 +25,8 @@ import { findModelSwitches } from "./receipt/check.js";
 import { renderReceiptText, renderForecastText, renderWeeklyText, writeReceiptFiles, writeWeeklyFiles } from "./receipt/render.js";
 import { buildWeeklyReport } from "./receipt/weekly.js";
 import { compareReceipts, renderComparisonText } from "./receipt/compare.js";
-import { priceTableStalenessWarning } from "./pricing/prices.js";
+import { buildCcusageDaily } from "./receipt/ccusage.js";
+import { priceTableStalenessWarning, PRICE_TABLE_VERSION } from "./pricing/prices.js";
 import { renderStatusline } from "./receipt/statusline.js";
 import { runWithCap } from "./cap/cap.js";
 import type { LogEntry, ParseResult } from "./types.js";
@@ -34,15 +37,17 @@ function usage(): string {
   return `agent-receipt ${VERSION} — a cost receipt for AI coding agents (local-first)
 
 Usage:
-  agent-receipt daily [--date YYYY-MM-DD] [--agent claude|codex|gemini|cursor|all] [--log-dir DIR]
-  agent-receipt monthly [--month YYYY-MM] [--agent claude|codex|gemini|cursor|all] [--log-dir DIR]
-  agent-receipt weekly [--date YYYY-MM-DD] [--days N] [--agent claude|codex|gemini|cursor|all] [--log-dir DIR] [--out DIR]
+  agent-receipt daily [--date YYYY-MM-DD] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR]
+  agent-receipt monthly [--month YYYY-MM] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR]
+  agent-receipt weekly [--date YYYY-MM-DD] [--days N] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR] [--out DIR]
   agent-receipt session <id> [--log-dir DIR]
   agent-receipt receipt [--file PATH] [--log-dir DIR] [--out DIR]
-  agent-receipt statusline [--file PATH] [--log-dir DIR] [--agent claude|codex|gemini|cursor|all] [--no-cost]
+  agent-receipt statusline [--file PATH] [--log-dir DIR] [--agent claude|codex|gemini|cursor|opencode|all] [--no-cost]
   agent-receipt explain --file receipt.json   explain a receipt (rule-based; numbers only from the receipt)
   agent-receipt compare --before receipt-a.json --after receipt-b.json
-  agent-receipt compare --before-date YYYY-MM-DD --after-date YYYY-MM-DD [--agent claude|codex|gemini|cursor|all] [--log-dir DIR]
+  agent-receipt compare --before-date YYYY-MM-DD --after-date YYYY-MM-DD [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR]
+  agent-receipt export --format ccusage [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR] [--out FILE]
+  agent-receipt record --model <id> --input N --output N [--cache-read N] [--cache-write N] [--source NAME] [--project NAME] [--session ID] [--cost-usd X] [--ts ISO] [--log-file PATH]
   agent-receipt check [--file PATH] [--log-dir DIR]        model-switch report
   agent-receipt resume --forecast --file PATH [--ttl-minutes N]
   agent-receipt run --cap <usd> [--quota-pct N --quota-tokens N] [--log-dir DIR] [--out DIR] -- <command...>
@@ -51,6 +56,7 @@ Notes:
   - Dollar figures are estimates at published list prices, not your invoice.
   - Subscription quota is shown in tokens / 5h-window share, never as dollars.
   - 'run --cap' polls local logs and can be one request late; see README "Honest limits".
+  - 'record' appends one user-reported line to ~/.agent-receipt/manual-usage.jsonl; the figures are taken as given, never verified against a vendor. Manual entries are never priced from the price table — they carry dollars only when you state one with --cost-usd (use 0 for local / free-tier runs).
   - With no logs found, commands print that and exit 0 — they never invent data.
 `;
 }
@@ -59,7 +65,7 @@ interface Flags {
   date?: string;
   month?: string;
   days?: number;
-  agent?: "claude" | "codex" | "gemini" | "cursor" | "all";
+  agent?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "manual" | "all";
   logDir?: string;
   file?: string;
   out?: string;
@@ -73,6 +79,20 @@ interface Flags {
   after?: string;
   beforeDate?: string;
   afterDate?: string;
+  format?: string;
+  since?: string;
+  until?: string;
+  model?: string;
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  costUsd?: number;
+  source?: string;
+  project?: string;
+  session?: string;
+  ts?: string;
+  logFile?: string;
 }
 
 function parseFlags(args: string[]): { flags: Flags; rest: string[] } {
@@ -98,13 +118,27 @@ function parseFlags(args: string[]): { flags: Flags; rest: string[] } {
     else if (a === "--after") flags.after = next();
     else if (a === "--before-date") flags.beforeDate = next();
     else if (a === "--after-date") flags.afterDate = next();
+    else if (a === "--format") flags.format = next();
+    else if (a === "--since") flags.since = next();
+    else if (a === "--until") flags.until = next();
+    else if (a === "--model") flags.model = next();
+    else if (a === "--input") flags.input = Number(next());
+    else if (a === "--output") flags.output = Number(next());
+    else if (a === "--cache-read") flags.cacheRead = Number(next());
+    else if (a === "--cache-write") flags.cacheWrite = Number(next());
+    else if (a === "--cost-usd") flags.costUsd = Number(next());
+    else if (a === "--source") flags.source = next();
+    else if (a === "--project") flags.project = next();
+    else if (a === "--session") flags.session = next();
+    else if (a === "--ts") flags.ts = next();
+    else if (a === "--log-file") flags.logFile = next();
     else if (a === "--") rest.push(...args.slice(i + 1));
     else rest.push(a);
   }
   return { flags, rest };
 }
 
-function loadEntries(flags: Flags, agentHint?: "claude" | "codex" | "gemini" | "cursor"): ParseResult {
+function loadEntries(flags: Flags, agentHint?: "claude" | "codex" | "gemini" | "cursor" | "opencode"): ParseResult {
   if (flags.file) {
     // First guess: explicit hint, else a "codex" filename means Codex
     // (a Claude-shaped parser would otherwise misread Codex lines,
@@ -114,9 +148,11 @@ function loadEntries(flags: Flags, agentHint?: "claude" | "codex" | "gemini" | "
         ? parseCodexFile(flags.file)
         : agentHint === "gemini"
           ? parseGeminiFile(flags.file)
-          : agentHint === "cursor" || (agentHint === undefined && flags.file.includes("cursor-usage"))
-            ? parseCursorFile(flags.file)
-            : parseClaudeFile(flags.file);
+          : agentHint === "opencode" || (agentHint === undefined && flags.file.includes("opencode"))
+            ? parseOpencodeFile(flags.file)
+            : agentHint === "cursor" || (agentHint === undefined && flags.file.includes("cursor-usage"))
+              ? parseCursorFile(flags.file)
+              : parseClaudeFile(flags.file);
     if (first.entries.length > 0) return first;
     // First guess found nothing: try the other parsers in filename
     // order, so a Gemini session passed as --file is not misread as
@@ -364,6 +400,134 @@ async function main(argv: string[]): Promise<number> {
         "   or: agent-receipt compare --before-date YYYY-MM-DD --after-date YYYY-MM-DD [--agent ...] [--log-dir DIR]",
     );
     return 2;
+  }
+
+  if (cmd === "export") {
+    // Machine-readable export of the same local logs, in another tool's
+    // shape. Stdout stays pure JSON so it can be piped (`| jq ...`);
+    // notes and warnings go to stderr. Only "ccusage" is supported:
+    // the daily --json shape documented at ccusage.com/guide/json-output.
+    if (flags.format !== "ccusage") {
+      console.error(
+        "Usage: agent-receipt export --format ccusage [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--agent ...] [--log-dir DIR] [--out FILE]",
+      );
+      return 2;
+    }
+    if (flags.since && !/^\d{4}-\d{2}-\d{2}$/.test(flags.since)) {
+      console.error("--since must be a YYYY-MM-DD date.");
+      return 2;
+    }
+    if (flags.until && !/^\d{4}-\d{2}-\d{2}$/.test(flags.until)) {
+      console.error("--until must be a YYYY-MM-DD date.");
+      return 2;
+    }
+    const r = loadEntries(flags);
+    const { report, undatedEntries } = buildCcusageDaily(r.entries, {
+      since: flags.since,
+      until: flags.until,
+    });
+    if (report.daily.length === 0) {
+      console.log("No log entries found for this export. Nothing to report — no data was invented.");
+      if (r.skippedLines > 0) console.log(`(${r.skippedLines} malformed line(s) were skipped.)`);
+      return 0;
+    }
+    const json = JSON.stringify(report, null, 2);
+    if (flags.out) {
+      writeFileSync(flags.out, json + "\n");
+      console.log(`ccusage daily export written to ${flags.out} (${report.daily.length} day(s)).`);
+    } else {
+      console.log(json);
+    }
+    // Notes on stderr: stdout must stay pipeable JSON.
+    if (undatedEntries > 0) {
+      console.error(`Note: ${undatedEntries} entr${undatedEntries === 1 ? "y has" : "ies have"} no timestamp and were not exported.`);
+    }
+    const staleness = priceTableStalenessWarning(PRICE_TABLE_VERSION, report.totals.totalCost > 0);
+    if (staleness) console.error(staleness);
+    return 0;
+  }
+
+  if (cmd === "record") {
+    // Manual usage record — the only command that writes a log. It
+    // appends one line to ~/.agent-receipt/manual-usage.jsonl (or
+    // --log-file, used by tests), in the shape parseManualFile reads.
+    // The figures are user-reported and taken as given; nothing here
+    // verifies them against a vendor, and a manual entry is never
+    // priced from the price table.
+    const fail = (msg: string): number => {
+      console.error(msg);
+      return 2;
+    };
+    const isNonNegInt = (v: number | undefined): v is number =>
+      typeof v === "number" && Number.isInteger(v) && v >= 0;
+    if (!flags.model) {
+      return fail(
+        "record requires --model <id>, e.g. agent-receipt record --model inkling-2-mini --input 12000 --output 3400 --source ollama --cost-usd 0",
+      );
+    }
+    const input = flags.input ?? 0;
+    const output = flags.output ?? 0;
+    const cacheRead = flags.cacheRead ?? 0;
+    const cacheWrite = flags.cacheWrite ?? 0;
+    if (!isNonNegInt(input) || !isNonNegInt(output) || !isNonNegInt(cacheRead) || !isNonNegInt(cacheWrite)) {
+      return fail("--input, --output, --cache-read and --cache-write must be non-negative integers.");
+    }
+    if (input + output + cacheRead + cacheWrite === 0) {
+      return fail(
+        "record needs at least one token: pass --input and/or --output (and optionally --cache-read / --cache-write).",
+      );
+    }
+    if (
+      flags.costUsd !== undefined &&
+      !(typeof flags.costUsd === "number" && Number.isFinite(flags.costUsd) && flags.costUsd >= 0)
+    ) {
+      return fail("--cost-usd must be a non-negative number (use 0 for local / free-tier runs).");
+    }
+    let ts = new Date().toISOString();
+    if (flags.ts) {
+      const ms = Date.parse(flags.ts);
+      if (!Number.isFinite(ms)) return fail(`--ts must be an ISO timestamp, got ${JSON.stringify(flags.ts)}.`);
+      ts = new Date(ms).toISOString();
+    }
+    const line: Record<string, unknown> = {
+      ts,
+      ...(flags.session ? { session_id: flags.session } : {}),
+      model: flags.model,
+      ...(flags.project ? { project: flags.project } : {}),
+      ...(flags.source ? { source: flags.source } : {}),
+      input_tokens: input,
+      output_tokens: output,
+      ...(cacheRead > 0 ? { cache_read_tokens: cacheRead } : {}),
+      ...(cacheWrite > 0 ? { cache_write_tokens: cacheWrite } : {}),
+      ...(flags.costUsd !== undefined ? { cost_usd: flags.costUsd } : {}),
+    };
+    const logFile = flags.logFile ?? join(defaultCursorDir(), MANUAL_USAGE_FILE);
+    try {
+      const dir = dirname(logFile);
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+      appendFileSync(logFile, JSON.stringify(line) + "\n");
+    } catch (e) {
+      console.error(`Cannot write manual usage log ${logFile}: ${e instanceof Error ? e.message : String(e)}`);
+      return 1;
+    }
+    // Round-trip check: the line just written must parse back as one
+    // manual entry, so a schema drift fails loudly here instead of
+    // silently vanishing from the next daily receipt.
+    const check = parseManualFile(logFile);
+    if (check.entries.length === 0) {
+      console.error(`Recorded line could not be read back from ${logFile}; the file may be malformed.`);
+      return 1;
+    }
+    const total = input + output + cacheRead + cacheWrite;
+    console.log(
+      `Recorded: ${flags.model} — ${total.toLocaleString()} tokens (${input.toLocaleString()} in / ${output.toLocaleString()} out` +
+        `${cacheRead > 0 ? ` / ${cacheRead.toLocaleString()} cache read` : ""}` +
+        `${cacheWrite > 0 ? ` / ${cacheWrite.toLocaleString()} cache write` : ""})` +
+        ` — ${flags.costUsd !== undefined ? `$${flags.costUsd.toFixed(4)} (user-reported)` : "tokens only (no cost stated)"}`,
+    );
+    console.log(`Appended to ${logFile}; it will appear in daily / weekly / monthly / export from now on.`);
+    console.log("Note: figures are user-reported and taken as given — the tool never verifies them against a vendor.");
+    return 0;
   }
 
   if (cmd === "check") {

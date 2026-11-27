@@ -1,0 +1,1 @@
+{"id": "msg-009", "sessionID": "sess-opencode-1", "model": {"modelID": "claude-opus-4-5", "providerID": "anthropic"}, "tokens": {"input": 200, "output": 100}, "time": {"created": 1795600800000}, "cost": 0.001}

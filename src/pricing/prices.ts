@@ -56,6 +56,11 @@
  *     per-token Cursor price table was verified (the cursor.com
  *     pricing page fetch on 2026-11-21 returned the wrong product's
  *     page), so none is invented here.
+ *   - Manual records (agent === "manual"): a locally run or free-tier
+ *     model id that happens to match a table row is not a vendor-priced
+ *     API call either, so priceFor() returns null for "manual" too.
+ *     A manual entry carries dollars only when the user states one
+ *     with `record --cost-usd`; otherwise it reports tokens only.
  *   - Claude Sonnet 5 input/output are derived from the same page's
  *     Batch table (batch is a flat 50% discount: $1/$5 batch implies
  *     $2/$10 standard); the cache columns come from its main row.
@@ -192,14 +197,16 @@ const TABLE: Array<{ prefix: string; prices: ModelPrices }> = [
  * `agent` matters: a Cursor entry is never priced, even when its model
  * id matches a table row — Cursor bills through its own pool, not the
  * vendor's list price, so pricing it at the vendor rate would invent
- * a dollar figure. Callers that have a LogEntry pass e.agent.
+ * a dollar figure. The same holds for a manual entry (agent
+ * "manual"): a locally run or free-tier model is not a vendor-priced
+ * API call. Callers that have a LogEntry pass e.agent.
  */
 export function priceFor(
   model: string | undefined,
   agent?: string,
 ): ModelPrices | null {
   if (!model) return null;
-  if (agent === "cursor") return null;
+  if (agent === "cursor" || agent === "manual") return null;
   const lower = model.toLowerCase();
   // Never guess from a family fallback for these: their price depends on
   // something the receipt cannot see (e.g. Haiku 5.5's prompt-length tier).

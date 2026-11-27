@@ -1,0 +1,1 @@
+{"id": "msg-002", "sessionID": "sess-opencode-1", "modelID": "claude-haiku-4-1", "providerID": "anthropic", "tokens": {"input": 100000, "output": 50000, "reasoning": 0, "cache": {"read": 0, "write": 0}, "total": 150000}, "time": {"created": 1795604400000}, "cost": 0}

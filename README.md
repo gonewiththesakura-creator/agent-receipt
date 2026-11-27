@@ -21,8 +21,8 @@ by context cache rewrites, silent model switches, and subscription quota
 burned by session resumes — and budget alerts are not hard caps.
 
 `agent-receipt` parses the session logs already on your machine
-(Claude Code, Codex CLI, Gemini CLI — and Cursor, via a hook that
-captures the per-turn token counts Cursor itself never writes to
+(Claude Code, Codex CLI, Gemini CLI, OpenCode — and Cursor, via a hook
+that captures the per-turn token counts Cursor itself never writes to
 disk), and gives you three things:
 
 1. **A receipt** — per-session cost, split into fresh input / cache
@@ -41,7 +41,7 @@ git clone https://github.com/gonewiththesakura-creator/agent-receipt.git
 cd agent-receipt && npm install && npm run build
 node dist/cli.js daily
 
-# Receipt for today (reads ~/.claude/projects, ~/.codex/sessions, ~/.gemini/tmp, and the Cursor hook log ~/.agent-receipt/cursor-usage.jsonl)
+# Receipt for today (reads ~/.claude/projects, ~/.codex/sessions, ~/.gemini/tmp, OpenCode's ~/.local/share/opencode, and the Cursor hook log ~/.agent-receipt/cursor-usage.jsonl)
 node dist/cli.js daily
 # Weekly report: the 3 most expensive sessions of the last 7 days, each with its main cost driver
 node dist/cli.js weekly [--date YYYY-MM-DD] [--days N] [--out ./reports]
@@ -64,6 +64,8 @@ node dist/cli.js check --file <session>.jsonl
 node dist/cli.js run --cap 5 -- claude
 # ...or under a 5-hour-window quota share (subscription billing)
 node dist/cli.js run --cap 0 --quota-pct 80 --quota-tokens 200000 -- codex exec "fix the tests"
+# No log file for a local model or a free-tier gateway? Record the usage by hand
+node dist/cli.js record --model inkling-2-mini --input 12000 --output 3400 --source ollama --cost-usd 0
 ```
 
 ## Example receipt
@@ -199,6 +201,110 @@ how to check a third party's savings claim (for example a plugin
 advertising "-31% token quota"): run your own receipts before and
 after, and compare them.
 
+## Export (ccusage-compatible)
+
+Already using [ccusage](https://ccusage.com) dashboards or scripts?
+`export` emits the same local logs in ccusage's `daily --json` shape,
+so existing tooling can read agent-receipt numbers without a converter:
+
+```bash
+node dist/cli.js export --format ccusage --since 2026-11-01 --until 2026-11-30
+node dist/cli.js export --format ccusage --agent claude --out ccusage-daily.json
+```
+
+Output is `{"daily": [...], "totals": {...}}` with one row per day
+(`period`, per-model `modelBreakdowns`, `totalCost`, `totalTokens`),
+plus `totals.unpricedModels` when any model had no price. Stdout stays
+pure JSON so it can be piped (`| jq .totals.totalCost`); notes go to
+stderr. Unpriced models follow ccusage's own rule: the breakdown entry
+costs 0 and carries `"missingPricing": true`, so a Cursor tokens-only
+day exports as `totalCost: 0` with every model flagged — the tokens are
+real, the dollars are honestly absent. Only the daily shape is exported
+for now; monthly / session shapes are not. The shape was checked
+against the ccusage docs (ccusage.com/guide/json-output, 2026-11-24).
+
+## Manual records (local & free-tier usage)
+
+Not all AI usage leaves a session log on disk. A local model (Ollama,
+llama.cpp, MLX) or a free-tier gateway — a self-hosted router stacking
+free LLM tiers behind one OpenAI-compatible endpoint — produces no
+Claude Code / Codex / Gemini / Cursor log file, so without `record`
+that usage is invisible to every receipt. `record` closes the gap by
+appending one user-reported line to
+`~/.agent-receipt/manual-usage.jsonl`, which `daily`, `weekly`,
+`monthly`, `session`, `compare` and `export --format ccusage` all read
+(`daily --agent manual` shows only manual entries):
+
+```bash
+# A local run: tokens counted, $0 stated (nothing was billed)
+node dist/cli.js record --model inkling-2-mini --input 12000 --output 3400 --source ollama --cost-usd 0
+# A free-tier gateway run, backfilled to yesterday, grouped under a project
+node dist/cli.js record --model claude-sonnet-4-5 --input 8000 --output 1200 --source freellm --project my-app --cost-usd 0 --ts 2026-11-24T15:30:00Z
+# Usage whose cost you know but the table doesn't (a paid call outside the four agents)
+node dist/cli.js record --model some-model --input 5000 --output 900 --cost-usd 0.12
+# Tokens only, no cost stated: the receipt reports token counts and says the cost is unknown
+node dist/cli.js record --model some-model --input 5000 --output 900
+```
+
+Rules, by design:
+
+- `--model`, `--input` and `--output` are required in the sense that at
+  least one token must be > 0; `--cache-read` / `--cache-write` are
+  optional. Bad input exits 2 and writes nothing.
+- A manual entry is **never priced from the price table**: a free-tier
+  gateway serving `claude-sonnet-4-5` is not a $3/$15 Anthropic API
+  call, so pricing it at list rates would invent a dollar figure.
+  Dollars appear only when you state one with `--cost-usd` (use `0`
+  for local / free-tier runs); otherwise the entry is tokens-only.
+- A receipt that includes a stated cost says so
+  (`userReportedCost` in `receipt.json`, and a note in the text and
+  markdown output). A stated cost is a total for that entry: if the
+  entry also rewrote cache, its rewrite share stays unknown (unless
+  the stated cost is 0, in which case the share is 0).
+- The figures are **user-reported and taken as given** — the tool never
+  verifies them against a vendor, so a manual entry is only as honest
+  as the person who typed it. See "Honest limits".
+
+## OpenCode
+
+OpenCode sessions are read from `~/.local/share/opencode` (or the
+dirs in `OPENCODE_DATA_DIR`, or `$XDG_DATA_HOME/opencode`):
+
+```bash
+node dist/cli.js daily --agent opencode
+```
+
+- **SQLite first, JSON fallback.** The primary source is
+  `opencode.db` (or the first `opencode-<channel>.db`, alphabetically)
+  — table `session_message`, rows of type `assistant` or `compaction`
+  (compaction rows only when their status is `completed`). The legacy
+  fallback is `storage/message/<sessionID>/<messageID>.json`, one
+  message JSON per file. DB rows win: a JSON file whose message id the
+  DB already supplied is dropped, not double-counted.
+- **Node 22.5+ for the SQLite path.** The DB is read with
+  `node:sqlite`, which ships with Node 22.5+. On older Node the DB
+  path is skipped (counted as 1 skipped line per DB file) and only
+  the JSON fallback is read.
+- **Recorded cost is provider-reported.** A positive `cost` in the log
+  is used as-is and shown on the receipt (`recordedCost: true` in
+  `receipt.json`, with a note in the text and markdown output):
+  provider-reported costs are taken as given, not list-price
+  estimates. `cost: 0` is an unknown-cost sentinel, never a real $0 —
+  those entries fall back to the price table, and a model with no
+  price reports tokens only. Reasoning tokens bill as output; cache
+  read/write map straight across; `tokens.total` is ignored (the
+  receipt shape has no field for it). Model ids are normalised before
+  price lookup (`claude-sonnet-4.5` → `claude-sonnet-4-5`,
+  `gemini-3-pro-high` → `gemini-3-pro-preview`, `k2p6` → `kimi-k2.6`).
+- **`claude-agent` rows are skipped.** That provider runs Claude Code
+  under the hood, so each turn is also in Claude Code's own logs;
+  counting the OpenCode copy would double-count in
+  `daily --agent all`.
+- **Not verified against a real OpenCode install yet.** The format
+  above was verified 2026-11-26 against ccusage's OpenCode loader
+  source and docs; the parser's fixtures are synthetic mirrors of
+  those shapes. See "Honest limits" for the fork-copy caveat.
+
 ## How it works
 
 - **Sources.** Claude Code: `~/.claude/projects/<project>/<session>.jsonl`
@@ -222,7 +328,13 @@ after, and compare them.
   captures the per-turn token counts from the hook payload and appends
   them to `~/.agent-receipt/cursor-usage.jsonl`, which
   `daily --agent cursor` reads. Only the four token numbers plus ids
-  are logged — never prompt or response text.
+  are logged — never prompt or response text. Manual: `record` appends
+  a user-reported line to `~/.agent-receipt/manual-usage.jsonl`, read
+  by `daily --agent manual` and by every all-agent report; see
+  "Manual records (local & free-tier usage)". OpenCode:
+  `~/.local/share/opencode/opencode.db` (SQLite, primary) or
+  `storage/message/<sessionID>/<messageID>.json` (legacy fallback);
+  see "OpenCode".
 - **Pricing.** `src/pricing/prices.ts` is a versioned table
   (current version `2026-11-20`, verified that day against the
   Anthropic, OpenAI, and Google pricing pages) of published list prices. It
@@ -237,7 +349,10 @@ after, and compare them.
   Cursor is tokens-only by design: Cursor bills through its own
   subscription usage pool, not the model vendor's list price, so a
   Cursor turn is never priced at the vendor rate even when its model
-  id matches a table row.
+  id matches a table row. Manual records are tokens-only by the same
+  rule (a local or free-tier model is not a vendor-priced API call);
+  they carry dollars only when the user states one with
+  `record --cost-usd`.
   Dollar figures are **estimates at published
   list prices, not your invoice**.
   A model with no price in the table reports token counts only and says
@@ -325,6 +440,22 @@ Read this before relying on the tool:
   (Cursor bills through its own pool, not vendor list prices), and
   the model id may be absent from the hook payload, in which case the
   receipt says so.
+- **OpenCode: provider-reported costs, fork copies, unverified install.** An
+  OpenCode receipt with `recordedCost: true` takes its dollars from the
+  log's own `cost` field — provider-reported, taken as given, not a
+  list-price estimate and not a bill. Usage copied into a forked
+  session may be counted twice: ccusage skips fork-copied rows via a
+  seq cutoff from the session table, which this parser does not
+  implement yet. The parser was verified against ccusage's loader
+  source, not a real OpenCode install — see "OpenCode".
+- **Manual records are user-reported, not verified.** `record` takes
+  the model, token counts and any `--cost-usd` you type and writes them
+  to `~/.agent-receipt/manual-usage.jsonl` as given. Nothing checks
+  them against a vendor, a gateway dashboard, or a local model — a
+  manual entry is only as honest as the person who typed it. Receipts
+  that include a stated cost say so (`userReportedCost`), and a manual
+  entry is never priced from the price table, so a typo'd model id
+  cannot silently turn into vendor dollars.
 - **Log formats change.** Vendors change local log shapes and prices
   without notice. Unknown lines are skipped and counted; unknown models
   report tokens only. If a vendor changes its format, receipts may go
@@ -364,11 +495,14 @@ Node >= 20. No runtime dependencies; TypeScript is a dev dependency only.
   Weekly report (`weekly`: the three most expensive sessions of the
   window, each with its main cost driver) is done. Before/after
   comparison (`compare`: two dates or two receipt files, with the
-  biggest saving driver named) is done 2026-11-22.
+  biggest saving driver named) is done 2026-11-22. Manual record
+  (`record`: hand-log local / free-tier usage that leaves no session
+  log, tokens-only unless a cost is stated) is done 2026-11-25.
 - **v1.0**: team roll-up from exported receipts, price-table freshness
   checks (staleness warning done 2026-11-23 — receipts warn once the
   table is over 30 days old; no network fetch), export compatible with
-  ccusage-style reports.
+  ccusage-style reports (daily `--json` shape done 2026-11-24, verified
+  against the ccusage docs; monthly / session shapes not yet exported).
 
 ## Support & consulting
 

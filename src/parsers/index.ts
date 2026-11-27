@@ -1,11 +1,15 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, basename } from "node:path";
+import { join, basename, delimiter, isAbsolute } from "node:path";
 import { parseClaudeFile } from "./claude.js";
 import { parseCodexFile } from "./codex.js";
 import { parseGeminiFile } from "./gemini.js";
 import { parseCursorFile } from "./cursor.js";
+import { parseManualFile } from "./manual.js";
+import { parseOpencodeDir, parseOpencodeFile } from "./opencode.js";
 import type { ParseResult } from "../types.js";
+
+export type ParserKind = "claude" | "codex" | "gemini" | "cursor" | "manual" | "opencode";
 
 export function defaultClaudeDir(): string {
   return join(homedir(), ".claude", "projects");
@@ -25,6 +29,43 @@ export function defaultCursorDir(): string {
 }
 
 export const CURSOR_USAGE_FILE = "cursor-usage.jsonl";
+
+/** Manual usage log written by `agent-receipt record` (same directory as the Cursor hook log). */
+export const MANUAL_USAGE_FILE = "manual-usage.jsonl";
+
+/**
+ * OpenCode data dirs, in priority order. OPENCODE_DATA_DIR wins and
+ * may list several dirs, split on the OS path separator; else
+ * $XDG_DATA_HOME/opencode when XDG_DATA_HOME is absolute; else
+ * ~/.local/share/opencode. Mirrors the resolution ccusage uses.
+ */
+export function defaultOpencodeDirs(): string[] {
+  const env = process.env.OPENCODE_DATA_DIR;
+  if (env) {
+    const dirs = env.split(delimiter).map((d) => d.trim()).filter(Boolean);
+    if (dirs.length > 0) return dirs;
+  }
+  const xdg = process.env.XDG_DATA_HOME;
+  if (xdg && isAbsolute(xdg)) return [join(xdg, "opencode")];
+  return [join(homedir(), ".local", "share", "opencode")];
+}
+
+/** First OpenCode data dir (see defaultOpencodeDirs for the full list). */
+export function defaultOpencodeDir(): string {
+  return defaultOpencodeDirs()[0];
+}
+
+/** True when a directory looks like an OpenCode data dir: a SQLite DB or a storage/message tree. */
+export function looksLikeOpencodeDir(dir: string): boolean {
+  if (!existsSync(dir)) return false;
+  if (existsSync(join(dir, "opencode.db"))) return true;
+  try {
+    if (readdirSync(dir).some((n) => /^opencode-.*\.db$/.test(n))) return true;
+  } catch {
+    return false;
+  }
+  return existsSync(join(dir, "storage", "message"));
+}
 
 function walkJsonl(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
@@ -71,7 +112,7 @@ function walkGemini(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** For a --log-dir, collect .jsonl and .json session files alike. */
+/** For a --log-dir, collect .jsonl and .json session files, plus SQLite DBs (OpenCode). */
 function walkSessionFiles(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
   for (const name of readdirSync(dir)) {
@@ -83,35 +124,51 @@ function walkSessionFiles(dir: string, out: string[] = []): string[] {
       continue;
     }
     if (st.isDirectory()) walkSessionFiles(p, out);
-    else if (name.endsWith(".jsonl") || name.endsWith(".json")) out.push(p);
+    else if (name.endsWith(".jsonl") || name.endsWith(".json") || name.endsWith(".db")) out.push(p);
   }
   return out;
 }
 
 /**
- * Parser order for one file, by filename. Gemini session files are
- * tried as Gemini first: a Codex-shaped parser would otherwise
- * misread a Gemini message's `tokens.cached` as a cache-only Codex
- * entry. The Cursor hook log is tried as Cursor first: the other
- * parsers find no entries in it anyway, but Cursor-first keeps the
- * file's agent unambiguous. Everything else is tried Claude, then
- * Codex, then Gemini, then Cursor.
+ * Parser order for one file, by filename. OpenCode files go first
+ * when the path carries them: a file under storage/message, a
+ * msg_*.json file, or a SQLite DB — the other parsers find no entries
+ * in those anyway, but OpenCode-first keeps the file's agent
+ * unambiguous. Gemini session files are tried as Gemini first: a
+ * Codex-shaped parser would otherwise misread a Gemini message's
+ * `tokens.cached` as a cache-only Codex entry. The Cursor hook log is
+ * tried as Cursor first: the other parsers find no entries in it
+ * anyway, but Cursor-first keeps the file's agent unambiguous. The
+ * manual log is tried as Manual first for the same reason (its
+ * `cost_usd` field is only meaningful to the manual parser).
+ * Everything else is tried Claude, then Codex, then Gemini, then
+ * Cursor, then OpenCode.
  */
-export function parsersForFile(file: string): Array<"claude" | "codex" | "gemini" | "cursor"> {
+export function parsersForFile(file: string): ParserKind[] {
   const name = basename(file);
+  if (
+    name.endsWith(".db") ||
+    name.startsWith("msg_") ||
+    file.includes("storage/message")
+  ) {
+    return ["opencode", "claude", "codex", "gemini", "cursor", "manual"];
+  }
+  if (name.startsWith("manual-usage")) {
+    return ["manual", "claude", "codex", "gemini", "cursor", "opencode"];
+  }
   if (name.startsWith("cursor-usage")) {
-    return ["cursor", "claude", "codex", "gemini"];
+    return ["cursor", "claude", "codex", "gemini", "manual", "opencode"];
   }
   if (name.startsWith("session-") || file.endsWith(".json")) {
-    return ["gemini", "claude", "codex", "cursor"];
+    return ["gemini", "claude", "codex", "cursor", "manual", "opencode"];
   }
-  return ["claude", "codex", "gemini", "cursor"];
+  return ["claude", "codex", "gemini", "cursor", "manual", "opencode"];
 }
 
 export function parseWithOrder(
   file: string,
   project: string | undefined,
-  order: Array<"claude" | "codex" | "gemini" | "cursor">,
+  order: ParserKind[],
 ): ParseResult {
   for (const kind of order) {
     const r =
@@ -121,7 +178,11 @@ export function parseWithOrder(
           ? parseCodexFile(file, project)
           : kind === "gemini"
             ? parseGeminiFile(file, project)
-            : parseCursorFile(file, project);
+            : kind === "manual"
+              ? parseManualFile(file, project)
+              : kind === "opencode"
+                ? parseOpencodeFile(file, project)
+                : parseCursorFile(file, project);
     if (r.entries.length > 0) return r;
   }
   // No parser found entries: report the first parser's skipped count
@@ -133,7 +194,11 @@ export function parseWithOrder(
         ? parseCodexFile(file, project)
         : order[0] === "gemini"
           ? parseGeminiFile(file, project)
-          : parseCursorFile(file, project);
+          : order[0] === "manual"
+            ? parseManualFile(file, project)
+            : order[0] === "opencode"
+              ? parseOpencodeFile(file, project)
+              : parseCursorFile(file, project);
   return first;
 }
 
@@ -153,7 +218,7 @@ function projectOfGemini(file: string): string | undefined {
 
 export interface DiscoverOptions {
   logDir?: string;
-  agent?: "claude" | "codex" | "gemini" | "cursor" | "all";
+  agent?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "manual" | "all";
 }
 
 /** Read every session log under the default (or given) directories. Read-only. */
@@ -167,7 +232,20 @@ export function discoverLogs(opts: DiscoverOptions = {}): ParseResult {
   // filename order (Gemini first for session-* / .json files), so the
   // same file is never counted twice.
   if (opts.logDir) {
+    // Exception: a --log-dir that IS an OpenCode data dir (SQLite DB
+    // and/or storage/message tree) is read as one unit, so DB rows win
+    // the dedup over JSON files with the same message id. Those files
+    // are then excluded from the generic walk below.
+    let claimedFiles = new Set<string>();
+    if (looksLikeOpencodeDir(opts.logDir)) {
+      const oc = parseOpencodeDir(opts.logDir);
+      entries.push(...oc.entries);
+      skippedLines += oc.skippedLines;
+      files.push(...oc.files);
+      claimedFiles = new Set(oc.files);
+    }
     for (const f of walkSessionFiles(opts.logDir)) {
+      if (claimedFiles.has(f)) continue;
       const r = parseWithOrder(f, projectOf(f, opts.logDir), parsersForFile(f));
       entries.push(...r.entries);
       skippedLines += r.skippedLines;
@@ -204,6 +282,17 @@ export function discoverLogs(opts: DiscoverOptions = {}): ParseResult {
       files.push(...r.files);
     }
   }
+  if (agent === "opencode" || agent === "all") {
+    // SQLite first, then the legacy JSON fallback, DB rows winning the
+    // dedup — all inside parseOpencodeDir, per data dir.
+    // OPENCODE_DATA_DIR may list several dirs.
+    for (const dir of defaultOpencodeDirs()) {
+      const r = parseOpencodeDir(dir);
+      entries.push(...r.entries);
+      skippedLines += r.skippedLines;
+      files.push(...r.files);
+    }
+  }
   if (agent === "cursor" || agent === "all") {
     // The Cursor hook log lives in ~/.agent-receipt, not in a session
     // tree: a single JSONL file, read directly. With --log-dir it is
@@ -212,6 +301,19 @@ export function discoverLogs(opts: DiscoverOptions = {}): ParseResult {
     if (!opts.logDir) {
       const f = join(defaultCursorDir(), CURSOR_USAGE_FILE);
       const r = parseCursorFile(f);
+      entries.push(...r.entries);
+      skippedLines += r.skippedLines;
+      files.push(...r.files);
+    }
+  }
+  if (agent === "manual" || agent === "all") {
+    // The manual log lives next to the Cursor hook log, same pattern:
+    // a single JSONL file written by `agent-receipt record`. With
+    // --log-dir it is picked up by the walk above (parsersForFile
+    // routes manual-usage*.jsonl to the Manual parser first).
+    if (!opts.logDir) {
+      const f = join(defaultCursorDir(), MANUAL_USAGE_FILE);
+      const r = parseManualFile(f);
       entries.push(...r.entries);
       skippedLines += r.skippedLines;
       files.push(...r.files);

@@ -42,6 +42,21 @@ export interface Receipt {
   unknownPriceModels: string[];
   priceTableVersion: string;
   estimateNote: string;
+  /**
+   * True when at least one entry carries a user-reported cost
+   * (a manual `record` with --cost-usd). Those dollars are taken as
+   * given, not looked up in the price table — see README
+   * "Honest limits".
+   */
+  userReportedCost: boolean;
+  /**
+   * True when at least one entry carries a provider-reported cost
+   * (an OpenCode entry whose log recorded a positive `cost`). Those
+   * dollars are taken as given, not looked up in the price table —
+   * see README "Honest limits". A cost of 0 in an OpenCode log is
+   * an unknown-cost sentinel, never a real $0, so it never sets this.
+   */
+  recordedCost: boolean;
 }
 
 const ESTIMATE_NOTE =
@@ -57,6 +72,8 @@ export function buildReceipt(
   const subagentUsage = emptyUsage();
   const costByModel: Receipt["costByModel"] = {};
   const unknownPriceModels = new Set<string>();
+  let userReportedCost = false;
+  let recordedCost = false;
   let costUsd: number | null = 0;
   let subagentCostUsd: number | null = 0;
   let cacheRewriteTokens = 0;
@@ -66,6 +83,21 @@ export function buildReceipt(
   let resumeCount = 0;
   const models = new Set<string>();
   const switches: ModelSwitch[] = [];
+
+  // A recorded / user-reported entry cost is a total for the whole
+  // entry: its cache-rewrite / resume share cannot be attributed, so
+  // it stays unknown — unless the reported cost is 0, in which case
+  // the share is 0 too. (A recorded cost is only ever set when > 0,
+  // so its share is always unknown.)
+  const rewriteShareCost = (e: LogEntry): number | null => {
+    if (e.recordedCostUsd !== undefined) return null;
+    if (e.costUsd !== undefined) return e.costUsd === 0 ? 0 : null;
+    return costOf(
+      e.model,
+      { input: 0, output: 0, cacheWrite: e.usage.cacheWrite, cacheRead: 0 },
+      e.agent,
+    );
+  };
 
   // Model switches + per-model aggregation.
   let prevModel: string | undefined;
@@ -97,7 +129,12 @@ export function buildReceipt(
     usage.cacheWrite += u.cacheWrite;
     usage.cacheRead += u.cacheRead;
 
-    const c = costOf(e.model, u, e.agent);
+    // Cost precedence: a provider-reported cost (OpenCode, only ever
+    // set when positive) wins, then a user-reported cost (manual
+    // record), then the price table.
+    const c = e.recordedCostUsd ?? e.costUsd ?? costOf(e.model, u, e.agent);
+    if (e.costUsd !== undefined) userReportedCost = true;
+    if (e.recordedCostUsd !== undefined) recordedCost = true;
     if (c === null) {
       costUsd = null;
       if (e.model) unknownPriceModels.add(e.model);
@@ -136,14 +173,14 @@ export function buildReceipt(
     if (isRewrite) {
       cacheRewriteTokens += u.cacheWrite;
       cacheRewriteCount++;
-      const rc = costOf(e.model, { input: 0, output: 0, cacheWrite: u.cacheWrite, cacheRead: 0 }, e.agent);
+      const rc = rewriteShareCost(e);
       if (rc === null) cacheRewriteCostUsd = null;
       else if (cacheRewriteCostUsd !== null) cacheRewriteCostUsd += rc;
     }
     // Resume: first entry after a >TTL gap that rewrites cache.
     if (gap > ttl && u.cacheWrite > 0) {
       resumeCount++;
-      const rc = costOf(e.model, { input: 0, output: 0, cacheWrite: u.cacheWrite, cacheRead: 0 }, e.agent);
+      const rc = rewriteShareCost(e);
       if (rc === null) resumeCostUsd = null;
       else if (resumeCostUsd !== null) resumeCostUsd += rc;
     }
@@ -158,7 +195,7 @@ export function buildReceipt(
     for (let i = seg.from; i < seg.to; i++) {
       const e = entries[i];
       segTokens += totalTokens(e.usage);
-      const c = costOf(e.model, e.usage, e.agent);
+      const c = e.recordedCostUsd ?? e.costUsd ?? costOf(e.model, e.usage, e.agent);
       if (c === null) segCost = null;
       else if (segCost !== null) segCost += c;
     }
@@ -204,6 +241,8 @@ export function buildReceipt(
     unknownPriceModels: [...unknownPriceModels],
     priceTableVersion: PRICE_TABLE_VERSION,
     estimateNote: ESTIMATE_NOTE,
+    userReportedCost,
+    recordedCost,
   };
   receipt.whyExpensive = explainReceipt(receipt);
   return receipt;

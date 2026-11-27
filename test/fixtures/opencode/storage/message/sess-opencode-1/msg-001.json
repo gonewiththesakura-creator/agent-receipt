@@ -1,0 +1,1 @@
+{"id": "msg-001", "sessionID": "sess-opencode-1", "model": {"id": "claude-sonnet-4.5", "providerID": "anthropic"}, "tokens": {"input": 1000, "output": 500, "reasoning": 100, "cache": {"read": 2000, "write": 300}, "total": 3900}, "time": {"created": 1795600800000}, "cost": 0.0123}

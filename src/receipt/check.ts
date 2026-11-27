@@ -32,7 +32,10 @@ export function findModelSwitches(entries: LogEntry[]): ModelSwitch[] {
     for (let i = seg.from; i < seg.to; i++) {
       const e = entries[i];
       segTokens += totalTokens(e.usage);
-      const c = costOf(e.model, e.usage, e.agent);
+      // Same precedence as buildReceipt: a provider-reported cost
+      // (OpenCode) or a user-reported cost (manual record) wins over
+      // the price table.
+      const c = e.recordedCostUsd ?? e.costUsd ?? costOf(e.model, e.usage, e.agent);
       if (c === null) segCost = null;
       else if (segCost !== null) segCost += c;
     }

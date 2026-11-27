@@ -10,7 +10,7 @@ export interface CapOptions {
   quotaTokens?: number;
   quotaPct?: number;
   logDir?: string;
-  agent?: "claude" | "codex" | "gemini" | "cursor" | "all";
+  agent?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "manual" | "all";
   outDir?: string;
   pollMs?: number;
 }
@@ -186,7 +186,10 @@ import type { LogEntry } from "../types.js";
 function costOfEntries(entries: LogEntry[]): number | null {
   let total: number | null = 0;
   for (const e of entries) {
-    const c = costOf(e.model, e.usage, e.agent);
+    // Same precedence as buildReceipt: a provider-reported cost
+    // (OpenCode) or a user-reported cost (manual record) wins over
+    // the price table.
+    const c = e.recordedCostUsd ?? e.costUsd ?? costOf(e.model, e.usage, e.agent);
     if (c === null) return null;
     total += c;
   }

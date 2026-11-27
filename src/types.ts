@@ -29,8 +29,8 @@ export function totalTokens(u: Usage): number {
 
 /** One parsed message / API call from a session log. */
 export interface LogEntry {
-  /** Agent that produced the log: "claude", "codex", "gemini", or "cursor". */
-  agent: "claude" | "codex" | "gemini" | "cursor";
+  /** Agent that produced the log: "claude", "codex", "gemini", "cursor", "opencode", or "manual". */
+  agent: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "manual";
   /** Session id (file name or explicit id), if known. */
   sessionId: string | undefined;
   /** Project name, if the log path carries one. */
@@ -44,6 +44,31 @@ export interface LogEntry {
   usage: Usage;
   /** True when this entry came from a subagent / sidechain. */
   subagent: boolean;
+  /**
+   * Explicit user-reported cost for this entry, in USD (manual records
+   * only, from `cost_usd`). When present it replaces the price-table
+   * lookup for this entry: the user states what they paid, the tool
+   * never guesses. Absent on every parsed-log entry.
+   */
+  costUsd?: number;
+  /**
+   * Provider-reported cost for this entry, in USD (OpenCode only,
+   * from the log's `cost` field, only when cost > 0). Like costUsd it
+   * replaces the price-table lookup for this entry — but unlike a
+   * manual record it is reported by the provider, not typed by the
+   * user, so it is taken as given, not a list-price estimate. Never
+   * set to 0: in OpenCode logs cost 0 is an unknown-cost sentinel,
+   * not a real $0 (a cost-0 entry falls back to the price table).
+   * A recorded total cannot be split, so a recorded entry's
+   * cache-rewrite / resume share stays unknown (see buildReceipt).
+   */
+  recordedCostUsd?: number;
+  /**
+   * Where a manual entry came from (e.g. "ollama", "freellm", "local"):
+   * free text the user supplies with `record --source`. Absent on
+   * parsed-log entries.
+   */
+  source?: string;
   /** True when this entry looks like a session resume (gap + cache rewrite). Set by receipt analysis, not the parser. */
   isResume?: boolean;
 }

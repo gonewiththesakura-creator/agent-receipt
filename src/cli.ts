@@ -25,9 +25,18 @@ import { findModelSwitches } from "./receipt/check.js";
 import { renderReceiptText, renderForecastText, renderWeeklyText, writeReceiptFiles, writeWeeklyFiles } from "./receipt/render.js";
 import { buildWeeklyReport } from "./receipt/weekly.js";
 import { compareReceipts, renderComparisonText } from "./receipt/compare.js";
-import { buildCcusageDaily } from "./receipt/ccusage.js";
+import {
+  buildCcusageDaily,
+  buildCcusageMonthly,
+  buildCcusageSession,
+  type CcusageDailyReport,
+  type CcusageDailyRow,
+  type CcusageMonthlyReport,
+  type CcusageSessionReport,
+  type CcusageSessionRow,
+} from "./receipt/ccusage.js";
 import { priceTableStalenessWarning, PRICE_TABLE_VERSION } from "./pricing/prices.js";
-import { renderStatusline } from "./receipt/statusline.js";
+import { renderStatusline, tryRenderStatuslineFromStdin } from "./receipt/statusline.js";
 import { runWithCap } from "./cap/cap.js";
 import type { LogEntry, ParseResult } from "./types.js";
 
@@ -46,7 +55,7 @@ Usage:
   agent-receipt explain --file receipt.json   explain a receipt (rule-based; numbers only from the receipt)
   agent-receipt compare --before receipt-a.json --after receipt-b.json
   agent-receipt compare --before-date YYYY-MM-DD --after-date YYYY-MM-DD [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR]
-  agent-receipt export --format ccusage [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR] [--out FILE]
+  agent-receipt export --format ccusage [--section daily|monthly|session] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR] [--out FILE]
   agent-receipt record --model <id> --input N --output N [--cache-read N] [--cache-write N] [--source NAME] [--project NAME] [--session ID] [--cost-usd X] [--ts ISO] [--log-file PATH]
   agent-receipt check [--file PATH] [--log-dir DIR]        model-switch report
   agent-receipt resume --forecast --file PATH [--ttl-minutes N]
@@ -58,6 +67,7 @@ Notes:
   - 'run --cap' polls local logs and can be one request late; see README "Honest limits".
   - 'record' appends one user-reported line to ~/.agent-receipt/manual-usage.jsonl; the figures are taken as given, never verified against a vendor. Manual entries are never priced from the price table — they carry dollars only when you state one with --cost-usd (use 0 for local / free-tier runs).
   - With no logs found, commands print that and exit 0 — they never invent data.
+  - 'statusline': when Claude Code pipes session JSON on stdin, that line is shown (model, context %, this session's cost estimate, 5h limit) without scanning logs; otherwise today's latest session from local logs.
 `;
 }
 
@@ -80,6 +90,7 @@ interface Flags {
   beforeDate?: string;
   afterDate?: string;
   format?: string;
+  section?: string;
   since?: string;
   until?: string;
   model?: string;
@@ -119,6 +130,7 @@ function parseFlags(args: string[]): { flags: Flags; rest: string[] } {
     else if (a === "--before-date") flags.beforeDate = next();
     else if (a === "--after-date") flags.afterDate = next();
     else if (a === "--format") flags.format = next();
+    else if (a === "--section") flags.section = next();
     else if (a === "--since") flags.since = next();
     else if (a === "--until") flags.until = next();
     else if (a === "--model") flags.model = next();
@@ -272,6 +284,13 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === "statusline") {
+    // 快路：Claude Code 把会话 JSON 发到 stdin，直接渲染，不扫描日志。
+    // stdin 为空 / 非 JSON / 无可用字段时回落到日志模式。
+    const stdinLine = tryRenderStatuslineFromStdin({ noCost: flags.noCost });
+    if (stdinLine !== null) {
+      console.log(stdinLine);
+      return 0;
+    }
     // 状态栏只吃一行：今天最新会话的收据；--file 时取该文件里的最新会话。
     const r = loadEntries(flags);
     let entries: LogEntry[] | undefined;
@@ -406,11 +425,18 @@ async function main(argv: string[]): Promise<number> {
     // Machine-readable export of the same local logs, in another tool's
     // shape. Stdout stays pure JSON so it can be piped (`| jq ...`);
     // notes and warnings go to stderr. Only "ccusage" is supported:
-    // the daily --json shape documented at ccusage.com/guide/json-output.
+    // the daily / monthly / session --json shapes documented at
+    // ccusage.com/guide/json-output. --section picks the shape
+    // (default daily); each shape carries its own totals.
     if (flags.format !== "ccusage") {
       console.error(
-        "Usage: agent-receipt export --format ccusage [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--agent ...] [--log-dir DIR] [--out FILE]",
+        "Usage: agent-receipt export --format ccusage [--section daily|monthly|session] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--agent ...] [--log-dir DIR] [--out FILE]",
       );
+      return 2;
+    }
+    const section = flags.section ?? "daily";
+    if (section !== "daily" && section !== "monthly" && section !== "session") {
+      console.error("--section must be daily, monthly, or session.");
       return 2;
     }
     if (flags.since && !/^\d{4}-\d{2}-\d{2}$/.test(flags.since)) {
@@ -422,11 +448,37 @@ async function main(argv: string[]): Promise<number> {
       return 2;
     }
     const r = loadEntries(flags);
-    const { report, undatedEntries } = buildCcusageDaily(r.entries, {
-      since: flags.since,
-      until: flags.until,
-    });
-    if (report.daily.length === 0) {
+    const range = { since: flags.since, until: flags.until };
+    let report: CcusageDailyReport | CcusageMonthlyReport | CcusageSessionReport;
+    let rows: (CcusageDailyRow | CcusageSessionRow)[];
+    let rowLabel: string;
+    let note: string | null = null;
+    if (section === "monthly") {
+      const b = buildCcusageMonthly(r.entries, range);
+      report = b.report;
+      rows = b.report.monthly;
+      rowLabel = "month(s)";
+      if (b.undatedEntries > 0) {
+        note = `Note: ${b.undatedEntries} entr${b.undatedEntries === 1 ? "y has" : "ies have"} no timestamp and were not exported.`;
+      }
+    } else if (section === "session") {
+      const b = buildCcusageSession(r.entries, range);
+      report = b.report;
+      rows = b.report.session;
+      rowLabel = "session(s)";
+      if (b.unassignedEntries > 0) {
+        note = `Note: ${b.unassignedEntries} entr${b.unassignedEntries === 1 ? "y has" : "ies have"} no session id and were not exported.`;
+      }
+    } else {
+      const b = buildCcusageDaily(r.entries, range);
+      report = b.report;
+      rows = b.report.daily;
+      rowLabel = "day(s)";
+      if (b.undatedEntries > 0) {
+        note = `Note: ${b.undatedEntries} entr${b.undatedEntries === 1 ? "y has" : "ies have"} no timestamp and were not exported.`;
+      }
+    }
+    if (rows.length === 0) {
       console.log("No log entries found for this export. Nothing to report — no data was invented.");
       if (r.skippedLines > 0) console.log(`(${r.skippedLines} malformed line(s) were skipped.)`);
       return 0;
@@ -434,14 +486,12 @@ async function main(argv: string[]): Promise<number> {
     const json = JSON.stringify(report, null, 2);
     if (flags.out) {
       writeFileSync(flags.out, json + "\n");
-      console.log(`ccusage daily export written to ${flags.out} (${report.daily.length} day(s)).`);
+      console.log(`ccusage ${section} export written to ${flags.out} (${rows.length} ${rowLabel}).`);
     } else {
       console.log(json);
     }
     // Notes on stderr: stdout must stay pipeable JSON.
-    if (undatedEntries > 0) {
-      console.error(`Note: ${undatedEntries} entr${undatedEntries === 1 ? "y has" : "ies have"} no timestamp and were not exported.`);
-    }
+    if (note) console.error(note);
     const staleness = priceTableStalenessWarning(PRICE_TABLE_VERSION, report.totals.totalCost > 0);
     if (staleness) console.error(staleness);
     return 0;

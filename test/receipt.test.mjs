@@ -21,7 +21,7 @@ const { buildReceipt } = await import("../dist/receipt/receipt.js");
 const { forecastResume } = await import("../dist/receipt/forecast.js");
 const { findModelSwitches } = await import("../dist/receipt/check.js");
 const { explainReceipt, verifyExplanation, explainWithLlm } = await import("../dist/explain/index.js");
-const { renderStatusline, compactTokens } = await import("../dist/receipt/statusline.js");
+const { renderStatusline, renderStatuslineFromSession, compactTokens } = await import("../dist/receipt/statusline.js");
 const { priceFor, costOf, PRICE_TABLE_VERSION, PRICE_TABLE_MAX_AGE_DAYS, priceTableAgeDays, priceTableStalenessWarning } = await import("../dist/pricing/prices.js");
 const { buildWeeklyReport, weeklyWindow, topDriverOf } = await import("../dist/receipt/weekly.js");
 const { renderWeeklyText, renderWeeklyMarkdown, renderReceiptText, renderReceiptMarkdown, renderForecastText } = await import("../dist/receipt/render.js");
@@ -536,6 +536,84 @@ test("CLI statusline with no logs prints one line and exits 0", async () => {
     dir,
   ]);
   assert.equal(stdout.trim(), "agent-receipt: no logs found");
+});
+
+// --- 9b. 状态栏 stdin 实时模式：Claude Code 发来的会话 JSON，不扫日志 ---
+
+test("statusline stdin: full session JSON renders model, ctx, session $, 5h", () => {
+  const line = renderStatuslineFromSession({
+    model: { id: "claude-opus-4-5", display_name: "Opus 4.5" },
+    context_window: { used_percentage: 42.4 },
+    cost: { total_cost_usd: 1.234 },
+    rate_limits: { five_hour: { used_percentage: 63.2 } },
+  });
+  assert.equal(line, "💰 $1.23 · Opus 4.5 · ctx 42% · 5h 63%");
+});
+
+test("statusline stdin: display_name missing falls back to model id; absent fields omitted", () => {
+  const line = renderStatuslineFromSession({
+    model: { id: "claude-sonnet-4-5" },
+    context_window: { used_percentage: 7.6 },
+  });
+  assert.equal(line, "claude-sonnet-4-5 · ctx 8%");
+});
+
+test("statusline stdin: nothing usable returns null so the caller falls back to logs", () => {
+  assert.equal(renderStatuslineFromSession({}), null);
+  assert.equal(renderStatuslineFromSession({ foo: 1 }), null);
+  assert.equal(renderStatuslineFromSession(null), null);
+  assert.equal(renderStatuslineFromSession("not json"), null);
+  assert.equal(renderStatuslineFromSession({ cost: { total_cost_usd: "1.23" } }), null);
+});
+
+test("statusline stdin --no-cost hides the dollar segment", () => {
+  const line = renderStatuslineFromSession(
+    {
+      model: { display_name: "Opus 4.5" },
+      cost: { total_cost_usd: 1.23 },
+      context_window: { used_percentage: 42 },
+    },
+    { noCost: true },
+  );
+  assert.equal(line, "Opus 4.5 · ctx 42%");
+});
+
+test("CLI statusline with session JSON on stdin prints one line and never scans logs", () => {
+  const input = JSON.stringify({
+    model: { display_name: "Opus 4.5" },
+    context_window: { used_percentage: 42 },
+    cost: { total_cost_usd: 1.23 },
+    rate_limits: { five_hour: { used_percentage: 63 } },
+  });
+  // --log-dir 指向空目录：如果实现偷偷扫了日志，这里会输出 no logs found。
+  const dir = mkdtempSync(join(tmpdir(), "agent-receipt-statusline-stdin-"));
+  const r = spawnSync(process.execPath, [cli, "statusline", "--log-dir", dir], {
+    input,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout.trim(), "💰 $1.23 · Opus 4.5 · ctx 42% · 5h 63%");
+});
+
+test("CLI statusline with garbage on stdin falls back to the fixture log line", () => {
+  const r = spawnSync(
+    process.execPath,
+    [cli, "statusline", "--file", join(fixtures, "claude-session.jsonl")],
+    { input: "this is not json", encoding: "utf8" },
+  );
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout.trim().split("\n").length, 1);
+  assert.match(r.stdout, /\$0\.71/);
+});
+
+test("CLI statusline with empty JSON object on stdin falls back to the fixture log line", () => {
+  const r = spawnSync(
+    process.execPath,
+    [cli, "statusline", "--file", join(fixtures, "claude-session.jsonl")],
+    { input: "{}", encoding: "utf8" },
+  );
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /\$0\.71/);
 });
 
 // --- 10. 周报 weekly：窗口内按会话排最贵的 3 个，带主因 ---

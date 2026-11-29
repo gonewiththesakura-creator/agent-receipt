@@ -15,16 +15,16 @@ const fixtures = join(here, "fixtures");
 
 const { parseClaudeFile } = await import("../dist/parsers/claude.js");
 const { parseCursorFile } = await import("../dist/parsers/cursor.js");
-const { buildCcusageDaily, receiptToCcusageRow } = await import("../dist/receipt/ccusage.js");
+const { buildCcusageDaily, buildCcusageMonthly, buildCcusageSession, receiptToCcusageRow } = await import("../dist/receipt/ccusage.js");
 const { buildReceipt } = await import("../dist/receipt/receipt.js");
 
 const approx = (a, b, eps = 1e-9) =>
   assert.ok(a !== null && Math.abs(a - b) < eps, `expected ${b}, got ${a}`);
 
 /** One synthetic log entry. Model prices come from the bundled table. */
-const entry = ({ date, time = "10:00:00", model, agent = "claude", input = 0, output = 0, cacheWrite = 0, cacheRead = 0 }) => ({
+const entry = ({ date, time = "10:00:00", model, agent = "claude", session = "s-test", input = 0, output = 0, cacheWrite = 0, cacheRead = 0 }) => ({
   agent,
-  sessionId: "s-test",
+  sessionId: session,
   project: undefined,
   model,
   timestamp: `${date}T${time}Z`,
@@ -197,4 +197,159 @@ test("CLI export writes --out file and rejects unknown formats", async () => {
   ], { encoding: "utf8" });
   assert.equal(empty.status, 0);
   assert.match(empty.stdout, /No log entries found/);
+});
+
+// --- 10. Monthly groups by month, period YYYY-MM, same row shape as daily ---
+test("ccusage monthly groups by month with YYYY-MM periods", () => {
+  const entries = [
+    entry({ date: "2026-10-31", model: "claude-sonnet-4-5", input: 1000, output: 500 }),
+    entry({ date: "2026-11-10", model: "claude-sonnet-4-5", input: 1000, output: 500 }),
+    entry({ date: "2026-11-11", model: "claude-opus-4-1", input: 2000, output: 1000 }),
+  ];
+  const { report, months, undatedEntries } = buildCcusageMonthly(entries);
+  assert.equal(undatedEntries, 0);
+  assert.deepEqual(months, ["2026-10", "2026-11"]);
+  assert.deepEqual(report.monthly.map((m) => m.period), ["2026-10", "2026-11"]);
+  assert.equal(report.monthly[0].inputTokens, 1000);
+  assert.equal(report.monthly[1].inputTokens, 3000);
+  // Sonnet: (1000*3 + 500*15)/1e6 = 0.0105; Opus: (2000*15 + 1000*75)/1e6 = 0.105.
+  approx(report.monthly[0].totalCost, 0.0105);
+  approx(report.monthly[1].totalCost, 0.1155);
+  assert.equal(report.totals.inputTokens, 4000);
+  approx(report.totals.totalCost, 0.126);
+  assert.equal(report.totals.unpricedModels, undefined);
+  assert.equal(report.daily, undefined);
+});
+
+// --- 11. Monthly respects --since / --until and counts undated entries ---
+test("ccusage monthly filters by date and counts undated entries", () => {
+  const dated = entry({ date: "2026-11-10", model: "claude-sonnet-4-5", input: 1000, output: 500 });
+  const entries = [
+    dated,
+    entry({ date: "2026-11-11", model: "claude-sonnet-4-5", input: 1000, output: 500 }),
+    entry({ date: "2026-12-01", model: "claude-sonnet-4-5", input: 1000, output: 500 }),
+    { ...dated, timestamp: undefined, timestampMs: undefined },
+  ];
+  const { report, undatedEntries } = buildCcusageMonthly(entries, { since: "2026-11-11", until: "2026-11-30" });
+  assert.equal(undatedEntries, 1);
+  assert.deepEqual(report.monthly.map((m) => m.period), ["2026-11"]);
+  assert.equal(report.monthly[0].inputTokens, 1000);
+  assert.equal(report.totals.inputTokens, 1000);
+});
+
+// --- 12. Session groups by session id, lastActivity, oldest first ---
+test("ccusage session groups by session id with lastActivity", () => {
+  const entries = [
+    entry({ date: "2026-11-10", time: "11:00:00", session: "s-a", model: "claude-sonnet-4-5", input: 500, output: 100 }),
+    entry({ date: "2026-11-10", time: "10:00:00", session: "s-a", model: "claude-sonnet-4-5", input: 1000, output: 500 }),
+    entry({ date: "2026-11-09", time: "09:00:00", session: "s-b", agent: "codex", model: "gpt-5", input: 2000, output: 1000 }),
+  ];
+  const { report, sessions, unassignedEntries } = buildCcusageSession(entries);
+  assert.equal(unassignedEntries, 0);
+  // Ordered by last activity, oldest first.
+  assert.deepEqual(sessions, ["s-b", "s-a"]);
+  const [b, a] = report.session;
+  assert.equal(b.period, "s-b");
+  assert.equal(b.agent, "codex");
+  assert.equal(b.metadata.lastActivity, "2026-11-09T09:00:00Z");
+  // GPT-5: (2000*1.25 + 1000*10)/1e6 = 0.0125.
+  approx(b.totalCost, 0.0125);
+  assert.equal(a.period, "s-a");
+  assert.equal(a.agent, "claude");
+  assert.equal(a.metadata.lastActivity, "2026-11-10T11:00:00Z");
+  assert.equal(a.inputTokens, 1500);
+  // Sonnet: (1500*3 + 600*15)/1e6 = 0.0135.
+  approx(a.totalCost, 0.0135);
+  assert.equal(report.totals.inputTokens, 3500);
+  approx(report.totals.totalCost, 0.026);
+});
+
+// --- 13. Session: no session id is counted; undated entries stay in their session ---
+test("ccusage session counts entries without a session id; undated entries stay", () => {
+  const dated = entry({ date: "2026-11-10", session: "s-a", model: "claude-sonnet-4-5", input: 1000, output: 500 });
+  const undated = { ...dated, timestamp: undefined, timestampMs: undefined };
+  const noSession = { ...dated, sessionId: undefined };
+  const { report, unassignedEntries, sessions } = buildCcusageSession([dated, undated, noSession]);
+  assert.equal(unassignedEntries, 1);
+  assert.deepEqual(sessions, ["s-a"]);
+  assert.equal(report.session.length, 1);
+  assert.equal(report.session[0].inputTokens, 2000);
+  assert.equal(report.session[0].metadata.lastActivity, "2026-11-10T10:00:00Z");
+  assert.equal(report.totals.inputTokens, 2000);
+});
+
+// --- 14. A session with no timestamps has no metadata ---
+test("ccusage session row omits metadata when the session has no timestamps", () => {
+  const undated = {
+    ...entry({ date: "2026-11-10", session: "s-a", model: "claude-sonnet-4-5", input: 1000, output: 500 }),
+    timestamp: undefined,
+    timestampMs: undefined,
+  };
+  const { report } = buildCcusageSession([undated]);
+  assert.equal(report.session.length, 1);
+  assert.equal(report.session[0].metadata, undefined);
+  assert.equal(report.session[0].period, "s-a");
+});
+
+// --- 15. Session date bounds filter dated entries only ---
+test("ccusage session date bounds filter dated entries, undated stay", () => {
+  const entries = [
+    entry({ date: "2026-11-10", session: "s-a", model: "claude-sonnet-4-5", input: 1000, output: 500 }),
+    entry({ date: "2026-11-12", session: "s-a", model: "claude-sonnet-4-5", input: 1000, output: 500 }),
+    {
+      ...entry({ date: "2026-11-10", session: "s-a", model: "claude-sonnet-4-5", input: 1000, output: 500 }),
+      timestamp: undefined,
+      timestampMs: undefined,
+    },
+  ];
+  const { report } = buildCcusageSession(entries, { since: "2026-11-11", until: "2026-11-30" });
+  assert.equal(report.session.length, 1);
+  assert.equal(report.session[0].inputTokens, 2000);
+});
+
+// --- 16. Unpriced models flagged in monthly and session totals ---
+test("ccusage monthly and session flag unpriced models in totals", () => {
+  const entries = [
+    entry({ date: "2026-11-10", session: "s-a", model: "mystery-model-9000", input: 300, output: 70, cacheRead: 800 }),
+  ];
+  const m = buildCcusageMonthly(entries);
+  assert.equal(m.report.monthly[0].totalCost, 0);
+  assert.equal(m.report.monthly[0].modelBreakdowns[0].missingPricing, true);
+  assert.deepEqual(m.report.totals.unpricedModels, ["mystery-model-9000"]);
+  const s = buildCcusageSession(entries);
+  assert.equal(s.report.session[0].totalCost, 0);
+  assert.equal(s.report.session[0].modelBreakdowns[0].missingPricing, true);
+  assert.deepEqual(s.report.totals.unpricedModels, ["mystery-model-9000"]);
+});
+
+// --- 17. CLI end to end: --section monthly / session / bad value ---
+test("CLI export --section monthly and session emit their shapes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-receipt-export-"));
+  copyFileSync(join(fixtures, "claude-session.jsonl"), join(dir, "claude-session.jsonl"));
+  const monthly = await execFileAsync(process.execPath, [
+    cli, "export", "--format", "ccusage", "--section", "monthly", "--log-dir", dir,
+  ]);
+  const m = JSON.parse(monthly.stdout);
+  assert.equal(m.monthly.length, 1);
+  assert.equal(m.monthly[0].period, "2026-11");
+  approx(m.monthly[0].totalCost, 0.714);
+  assert.equal(m.daily, undefined);
+  assert.equal(m.totals.totalTokens, 228800);
+
+  const session = await execFileAsync(process.execPath, [
+    cli, "export", "--format", "ccusage", "--section", "session", "--log-dir", dir,
+  ]);
+  const s = JSON.parse(session.stdout);
+  assert.equal(s.session.length, 1);
+  assert.equal(s.session[0].period, "s-1");
+  assert.equal(s.session[0].agent, "claude");
+  assert.equal(s.session[0].metadata.lastActivity, "2026-11-09T12:06:00Z");
+  approx(s.session[0].totalCost, 0.714);
+  assert.equal(s.totals.totalTokens, 228800);
+
+  const bad = spawnSync(process.execPath, [
+    cli, "export", "--format", "ccusage", "--section", "yearly", "--log-dir", dir,
+  ], { encoding: "utf8" });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /--section must be daily, monthly, or session/);
 });

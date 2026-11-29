@@ -30,11 +30,12 @@ Cursor 只有 token 数、没有美元金额（见下文“Cursor”）。
 | 只看某一个 agent 的收据 | 同上加 `--agent gemini`（`claude|codex|gemini|cursor|opencode|all`，默认 all；Gemini 日志在 `~/.gemini/tmp/<项目>/chats/session-*.jsonl`；OpenCode 日志在 `~/.local/share/opencode`（SQLite 主源，Node >= 22.5 才读得到，否则只读 `storage/message/*.json` 旧格式）；Cursor 日志在 `~/.agent-receipt/cursor-usage.jsonl`，见下文“Cursor”） |
 | 问“这周最贵的是什么” | `node scripts/receipt.mjs weekly [--date YYYY-MM-DD] [--days N]`：窗口内最贵的 3 个会话，各带主因 |
 | 问“换了模型 / 装了省 token 插件后到底省了多少” | `node scripts/receipt.mjs compare --before-date <日期> --after-date <日期>`，或 `compare --before <收据 A.json> --after <收据 B.json>`：逐项差值 + 一句话结论与最大省钱项；任一边没有标价时只比 token，不编美元 |
-| 想把用量数据喂给 ccusage 的看板或脚本 | `node scripts/receipt.mjs export --format ccusage [--since <日期>] [--until <日期>] [--out <文件>]`：按 ccusage `daily --json` 的形状导出（`{"daily": [...], "totals": {...}}`），stdout 是纯 JSON；没有标价的模型按 ccusage 的规则记 cost 0 + `missingPricing`，不编美元 |
+| 想把用量数据喂给 ccusage 的看板或脚本 | `node scripts/receipt.mjs export --format ccusage [--section daily\|monthly\|session] [--since <日期>] [--until <日期>] [--out <文件>]`：按 ccusage `daily` / `monthly` / `session --json` 的形状导出（`{"daily": [...], "totals": {...}}`，另两种换 `monthly` / `session` 键；session 行的 `period` 是会话 id），stdout 是纯 JSON；没有标价的模型按 ccusage 的规则记 cost 0 + `missingPricing`，不编美元 |
 | 本地模型 / 免费额度用量没有日志，想记一笔 | `node scripts/receipt.mjs record --model <id> --input N --output N [--source ollama\|freellm\|local] [--cost-usd 0] [--project <名>] [--ts <ISO>]`：追加一行到 `~/.agent-receipt/manual-usage.jsonl`，之后 daily / weekly / monthly / export 都能看到；见下文“手动记账” |
 | 问“为什么这么贵” | 先出收据（同上），再 `node scripts/explain.mjs --receipt <receipt.json>`，只解释收据里的数字 |
 | 问“resume 一下要多少钱” | `node scripts/receipt.mjs resume --forecast --file <会话 .jsonl>` |
 | 问“有没有偷偷换模型” | `node scripts/receipt.mjs check --file <会话 .jsonl>` |
+| 想在 Claude Code 状态栏常驻看当前会话花了多少 | 在 `~/.claude/settings.json` 里设 `statusLine.command` 为 `node <本仓库绝对路径>/dist/cli.js statusline`：Claude Code 把会话 JSON 发到 stdin，显示模型、上下文占比、本会话估算成本（Claude Code 客户端自己算的，可能与账单不同）、5h 用量占比，不扫描日志；没有 stdin 时回落到今天最新会话的收据 |
 | 给一次运行加硬上限 | `node scripts/receipt.mjs run --cap 5 -- claude`（API 计费）；订阅用 `--quota-pct 80 --quota-tokens 200000`，见下文“上限” |
 
 脚本只是对仓库 CLI 的薄封装：真正的解析与计算都在 `src/` 里，

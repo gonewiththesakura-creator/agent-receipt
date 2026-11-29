@@ -152,11 +152,23 @@ unproven, same caveat as the Claude Code marketplace command above.
 node dist/cli.js statusline
 ```
 
-输出严格只有一行，例如（合成夹具的真实输出）：
+Claude Code 会把当前会话的 JSON 发到这条命令的 stdin（模型、上下文
+占比、本会话估算成本、5 小时用量占比，见 [Claude Code 状态栏文档](https://code.claude.com/docs/en/statusline)），
+有 stdin 时直接显示这一行，不扫描日志、不读文件，所以每次渲染都是即时的：
+
+```
+💰 $1.23 · Opus 4.5 · ctx 42% · 5h 63%
+```
+
+这行的美元是 Claude Code 客户端自己按标价算的本会话估算成本，可能与
+账单不同，`/clear` 后归零；它和收据的成本是两笔数，绝不相加。没有 stdin
+（比如在终端里直接跑）时回落到日志模式，显示今天最新会话的收据：
 
 ```
 💰 $0.71 · 228.8k tokens · 26% rewrite · switch +$0.25
 ```
+
+（以上两行均为合成夹具的真实输出。）
 
 在 Claude Code 的 `settings.json` 里接上（`~/.claude/settings.json`）：
 
@@ -175,7 +187,9 @@ node dist/cli.js statusline
 - 它只读本地日志，不发网络、不写文件；没有当天日志时只输出一行
   `agent-receipt: no logs found`，不编数据。
 - 订阅用户（不看美元）可以加 `--no-cost`，只显示 token 数与占比。
-- 显示规则：美元两位小数；有模型不在标价表里时不显示美元，只显示
+- 实时模式只显示 stdin 里有的字段，缺了就省略该段；7 天用量占比故意
+  不放（变化慢，`weekly` 已覆盖）。
+- 日志模式显示规则：美元两位小数；有模型不在标价表里时不显示美元，只显示
   token 数并提示 `no $ price`；缓存重写占比 ≥20% 才显示 `N% rewrite`；
   模型切换后段成本占比 ≥15% 才显示 `switch +$X.XX`。
 
@@ -204,24 +218,32 @@ after, and compare them.
 ## Export (ccusage-compatible)
 
 Already using [ccusage](https://ccusage.com) dashboards or scripts?
-`export` emits the same local logs in ccusage's `daily --json` shape,
-so existing tooling can read agent-receipt numbers without a converter:
+`export` emits the same local logs in ccusage's `--json` shapes, so
+existing tooling can read agent-receipt numbers without a converter:
 
 ```bash
 node dist/cli.js export --format ccusage --since 2026-11-01 --until 2026-11-30
 node dist/cli.js export --format ccusage --agent claude --out ccusage-daily.json
+# One row per month (period YYYY-MM), same row shape as daily
+node dist/cli.js export --format ccusage --section monthly --out ccusage-monthly.json
+# One row per session (period is the session id, agent names the source,
+# metadata.lastActivity is the session's last entry)
+node dist/cli.js export --format ccusage --section session --out ccusage-session.json
 ```
 
-Output is `{"daily": [...], "totals": {...}}` with one row per day
+Output is `{"daily": [...], "totals": {...}}` (or `"monthly"` /
+`"session"` with `--section`), one row per day / month / session
 (`period`, per-model `modelBreakdowns`, `totalCost`, `totalTokens`),
 plus `totals.unpricedModels` when any model had no price. Stdout stays
 pure JSON so it can be piped (`| jq .totals.totalCost`); notes go to
 stderr. Unpriced models follow ccusage's own rule: the breakdown entry
 costs 0 and carries `"missingPricing": true`, so a Cursor tokens-only
 day exports as `totalCost: 0` with every model flagged — the tokens are
-real, the dollars are honestly absent. Only the daily shape is exported
-for now; monthly / session shapes are not. The shape was checked
-against the ccusage docs (ccusage.com/guide/json-output, 2026-11-24).
+real, the dollars are honestly absent. A session row has no home for
+entries with no session id; those are counted on stderr and left out,
+and an undated entry stays in its session. The shapes were checked
+against the ccusage docs (ccusage.com/guide/json-output: daily on
+2026-11-24, monthly / session on 2026-11-27).
 
 ## Manual records (local & free-tier usage)
 
@@ -491,7 +513,9 @@ Node >= 20. No runtime dependencies; TypeScript is a dev dependency only.
   Cursor hook capture (done 2026-11-21 — a transcript parser is
   impossible, Cursor writes no token counts to disk; the hook log
   is the only source), idle
-  auto-compact suggestions, Claude Code 状态栏 statusline.
+  auto-compact suggestions, Claude Code 状态栏 statusline（日志模式
+  done 2026-11-16；stdin 实时模式 done 2026-11-28：模型、上下文占比、
+  本会话估算成本、5h 用量占比，不扫描日志）。
   Weekly report (`weekly`: the three most expensive sessions of the
   window, each with its main cost driver) is done. Before/after
   comparison (`compare`: two dates or two receipt files, with the
@@ -501,8 +525,9 @@ Node >= 20. No runtime dependencies; TypeScript is a dev dependency only.
 - **v1.0**: team roll-up from exported receipts, price-table freshness
   checks (staleness warning done 2026-11-23 — receipts warn once the
   table is over 30 days old; no network fetch), export compatible with
-  ccusage-style reports (daily `--json` shape done 2026-11-24, verified
-  against the ccusage docs; monthly / session shapes not yet exported).
+  ccusage-style reports (daily `--json` shape done 2026-11-24, monthly /
+  session shapes done 2026-11-27, all verified against the ccusage
+  docs).
 
 ## Support & consulting
 

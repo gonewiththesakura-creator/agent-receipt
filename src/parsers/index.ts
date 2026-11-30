@@ -7,9 +7,10 @@ import { parseGeminiFile } from "./gemini.js";
 import { parseCursorFile } from "./cursor.js";
 import { parseManualFile } from "./manual.js";
 import { parseOpencodeDir, parseOpencodeFile } from "./opencode.js";
+import { parseClineDir, parseClineFile } from "./cline.js";
 import type { ParseResult } from "../types.js";
 
-export type ParserKind = "claude" | "codex" | "gemini" | "cursor" | "manual" | "opencode";
+export type ParserKind = "claude" | "codex" | "gemini" | "cursor" | "manual" | "opencode" | "cline";
 
 export function defaultClaudeDir(): string {
   return join(homedir(), ".claude", "projects");
@@ -65,6 +66,67 @@ export function looksLikeOpencodeDir(dir: string): boolean {
     return false;
   }
   return existsSync(join(dir, "storage", "message"));
+}
+
+/** Editor folder names ccusage checks for the Cline extension (globalStorage). */
+export const CLINE_EDITORS = ["Code", "Code - Insiders", "Cursor", "Windsurf", "VSCodium"];
+
+/** Extension id of the Cline editor extension (its globalStorage folder). */
+export const CLINE_EXTENSION_ID = "saoudrizwan.claude-dev";
+
+/**
+ * Cline data roots, in priority order. CLINE_DATA_DIR wins and is
+ * comma-separated (unlike OPENCODE_DATA_DIR, which splits on the OS
+ * path separator); each root may hold an extension `tasks/` tree, a
+ * legacy CLI `data/tasks/` tree, or CLI `data/sessions/` /
+ * `sessions/` transcripts. Otherwise the defaults: ~/.cline first,
+ * then every editor globalStorage location on every OS base
+ * (macOS ~/Library/Application Support, Linux $XDG_CONFIG_HOME or
+ * ~/.config, Windows %APPDATA% or %USERPROFILE%\\AppData\\Roaming) —
+ * ccusage checks every location on every OS and skips the ones that
+ * do not exist, and so does this parser.
+ */
+export function defaultClineDirs(): string[] {
+  const env = process.env.CLINE_DATA_DIR;
+  if (env) {
+    const dirs = env.split(",").map((d) => d.trim()).filter(Boolean);
+    if (dirs.length > 0) return dirs;
+  }
+  const dirs: string[] = [join(homedir(), ".cline")];
+  const xdg = process.env.XDG_CONFIG_HOME;
+  const configBase = xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".config");
+  const appData =
+    process.env.APPDATA ||
+    (process.env.USERPROFILE
+      ? join(process.env.USERPROFILE, "AppData", "Roaming")
+      : join(homedir(), "AppData", "Roaming"));
+  const bases = [
+    join(homedir(), "Library", "Application Support"),
+    configBase,
+    appData,
+  ];
+  for (const base of bases) {
+    for (const editor of CLINE_EDITORS) {
+      dirs.push(join(base, editor, "User", "globalStorage", CLINE_EXTENSION_ID));
+    }
+  }
+  return dirs;
+}
+
+/** First Cline data dir (see defaultClineDirs for the full list). */
+export function defaultClineDir(): string {
+  return defaultClineDirs()[0];
+}
+
+/** True when a directory looks like a Cline data root: any of the four layouts. */
+export function looksLikeClineDir(dir: string): boolean {
+  if (!existsSync(dir)) return false;
+  return (
+    existsSync(join(dir, "tasks")) ||
+    existsSync(join(dir, "data", "tasks")) ||
+    existsSync(join(dir, "data", "sessions")) ||
+    existsSync(join(dir, "sessions"))
+  );
 }
 
 function walkJsonl(dir: string, out: string[] = []): string[] {
@@ -134,15 +196,19 @@ function walkSessionFiles(dir: string, out: string[] = []): string[] {
  * when the path carries them: a file under storage/message, a
  * msg_*.json file, or a SQLite DB — the other parsers find no entries
  * in those anyway, but OpenCode-first keeps the file's agent
- * unambiguous. Gemini session files are tried as Gemini first: a
- * Codex-shaped parser would otherwise misread a Gemini message's
- * `tokens.cached` as a cache-only Codex entry. The Cursor hook log is
- * tried as Cursor first: the other parsers find no entries in it
- * anyway, but Cursor-first keeps the file's agent unambiguous. The
- * manual log is tried as Manual first for the same reason (its
- * `cost_usd` field is only meaningful to the manual parser).
- * Everything else is tried Claude, then Codex, then Gemini, then
- * Cursor, then OpenCode.
+ * unambiguous. Cline files go first when the name carries them: a
+ * ui_messages.json task file or a *.messages.json CLI transcript —
+ * the other parsers find no entries in those anyway, but Cline-first
+ * keeps the file's agent unambiguous (and keeps a Cline .json file
+ * out of the Gemini-first branch below). Gemini session files are
+ * tried as Gemini first: a Codex-shaped parser would otherwise
+ * misread a Gemini message's `tokens.cached` as a cache-only Codex
+ * entry. The Cursor hook log is tried as Cursor first: the other
+ * parsers find no entries in it anyway, but Cursor-first keeps the
+ * file's agent unambiguous. The manual log is tried as Manual first
+ * for the same reason (its `cost_usd` field is only meaningful to the
+ * manual parser). Everything else is tried Claude, then Codex, then
+ * Gemini, then Cursor, then OpenCode, then Cline.
  */
 export function parsersForFile(file: string): ParserKind[] {
   const name = basename(file);
@@ -151,18 +217,21 @@ export function parsersForFile(file: string): ParserKind[] {
     name.startsWith("msg_") ||
     file.includes("storage/message")
   ) {
-    return ["opencode", "claude", "codex", "gemini", "cursor", "manual"];
+    return ["opencode", "claude", "codex", "gemini", "cursor", "manual", "cline"];
+  }
+  if (name === "ui_messages.json" || name.endsWith(".messages.json")) {
+    return ["cline", "claude", "codex", "gemini", "cursor", "manual", "opencode"];
   }
   if (name.startsWith("manual-usage")) {
-    return ["manual", "claude", "codex", "gemini", "cursor", "opencode"];
+    return ["manual", "claude", "codex", "gemini", "cursor", "opencode", "cline"];
   }
   if (name.startsWith("cursor-usage")) {
-    return ["cursor", "claude", "codex", "gemini", "manual", "opencode"];
+    return ["cursor", "claude", "codex", "gemini", "manual", "opencode", "cline"];
   }
   if (name.startsWith("session-") || file.endsWith(".json")) {
-    return ["gemini", "claude", "codex", "cursor", "manual", "opencode"];
+    return ["gemini", "claude", "codex", "cursor", "manual", "opencode", "cline"];
   }
-  return ["claude", "codex", "gemini", "cursor", "manual", "opencode"];
+  return ["claude", "codex", "gemini", "cursor", "manual", "opencode", "cline"];
 }
 
 export function parseWithOrder(
@@ -182,7 +251,9 @@ export function parseWithOrder(
               ? parseManualFile(file, project)
               : kind === "opencode"
                 ? parseOpencodeFile(file, project)
-                : parseCursorFile(file, project);
+                : kind === "cline"
+                  ? parseClineFile(file, project)
+                  : parseCursorFile(file, project);
     if (r.entries.length > 0) return r;
   }
   // No parser found entries: report the first parser's skipped count
@@ -198,7 +269,9 @@ export function parseWithOrder(
             ? parseManualFile(file, project)
             : order[0] === "opencode"
               ? parseOpencodeFile(file, project)
-              : parseCursorFile(file, project);
+              : order[0] === "cline"
+                ? parseClineFile(file, project)
+                : parseCursorFile(file, project);
   return first;
 }
 
@@ -218,7 +291,7 @@ function projectOfGemini(file: string): string | undefined {
 
 export interface DiscoverOptions {
   logDir?: string;
-  agent?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "manual" | "all";
+  agent?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "cline" | "manual" | "all";
 }
 
 /** Read every session log under the default (or given) directories. Read-only. */
@@ -243,6 +316,17 @@ export function discoverLogs(opts: DiscoverOptions = {}): ParseResult {
       skippedLines += oc.skippedLines;
       files.push(...oc.files);
       claimedFiles = new Set(oc.files);
+    }
+    // Same exception for a --log-dir that IS a Cline data root
+    // (tasks/ and/or data/tasks/ and/or data/sessions/ and/or
+    // sessions/): read as one unit so session ids carry their
+    // task:/cli: prefix, and exclude its files from the generic walk.
+    if (looksLikeClineDir(opts.logDir)) {
+      const cl = parseClineDir(opts.logDir);
+      entries.push(...cl.entries);
+      skippedLines += cl.skippedLines;
+      files.push(...cl.files);
+      for (const f of cl.files) claimedFiles.add(f);
     }
     for (const f of walkSessionFiles(opts.logDir)) {
       if (claimedFiles.has(f)) continue;
@@ -288,6 +372,18 @@ export function discoverLogs(opts: DiscoverOptions = {}): ParseResult {
     // OPENCODE_DATA_DIR may list several dirs.
     for (const dir of defaultOpencodeDirs()) {
       const r = parseOpencodeDir(dir);
+      entries.push(...r.entries);
+      skippedLines += r.skippedLines;
+      files.push(...r.files);
+    }
+  }
+  if (agent === "cline" || agent === "all") {
+    // Extension tasks + legacy CLI tasks + CLI transcripts, per data
+    // root — all inside parseClineDir. CLINE_DATA_DIR may list
+    // several roots; the defaults already cover ~/.cline and every
+    // editor globalStorage location.
+    for (const dir of defaultClineDirs()) {
+      const r = parseClineDir(dir);
       entries.push(...r.entries);
       skippedLines += r.skippedLines;
       files.push(...r.files);

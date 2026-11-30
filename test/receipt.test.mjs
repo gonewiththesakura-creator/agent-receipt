@@ -712,12 +712,12 @@ test("CLI weekly rejects --days outside 1..90", async () => {
   );
 });
 
-// --- 11. 标价表：2026-11-20 对厂商定价页核实后的价格 ---
+// --- 11. 标价表：2026-11-29 对厂商定价页核实后的价格 ---
 // 来源：platform.claude.com/docs/en/about-claude/pricing、
 // platform.openai.com/docs/pricing 与 ai.google.dev/gemini-api/docs/pricing
 // （2026-11-20 查阅）。数字按每 1M token。
-test("price table version is the verified 2026-11-20 table", () => {
-  assert.equal(PRICE_TABLE_VERSION, "2026-11-20");
+test("price table version is the verified 2026-11-29 table", () => {
+  assert.equal(PRICE_TABLE_VERSION, "2026-11-29");
 });
 
 test("price table: Opus 4.5-4.8 are $5/$25, not the old Opus 4.1 $15/$75", () => {
@@ -771,9 +771,11 @@ test("price table: an Opus 4.5 session costs a third of the old (wrong) figure",
 });
 
 test("price table: Gemini rows priced from Google's page, flash-lite is not flash", () => {
-  // Standard paid tier, per 1M tokens, verified 2026-11-20 on
+  // Standard paid tier, per 1M tokens, verified 2026-11-29 on
   // ai.google.dev/gemini-api/docs/pricing. Cache write is 0: Gemini
   // has no per-token cache-write charge.
+  assert.deepEqual(priceFor("gemini-3.1-pro-preview"), { input: 2, cacheWrite: 0, cacheRead: 0.2, output: 12 });
+  assert.deepEqual(priceFor("gemini-3-flash-preview"), { input: 0.5, cacheWrite: 0, cacheRead: 0.05, output: 3 });
   assert.deepEqual(priceFor("gemini-3.8-flash"), { input: 0.75, cacheWrite: 0, cacheRead: 0.075, output: 3.75 });
   assert.deepEqual(priceFor("gemini-3.6-flash"), { input: 0.75, cacheWrite: 0, cacheRead: 0.075, output: 3.75 });
   assert.deepEqual(priceFor("gemini-3.5-flash-lite"), { input: 0.3, cacheWrite: 0, cacheRead: 0.03, output: 2.5 });
@@ -783,7 +785,10 @@ test("price table: Gemini rows priced from Google's page, flash-lite is not flas
   assert.deepEqual(priceFor("gemini-2.5-flash-lite"), { input: 0.1, cacheWrite: 0, cacheRead: 0.01, output: 0.4 });
   // No generic "gemini" fallback: unlisted Gemini models stay tokens-only.
   assert.equal(priceFor("gemini-9-unknown"), null);
-  assert.equal(priceFor("gemini-3.1-pro-preview"), null);
+  // gemini-3-pro-preview has no published price on Google's pricing
+  // page (the Pro line is now gemini-3.1-pro-preview), so it stays
+  // tokens-only rather than guessed from the 3.1 Pro row.
+  assert.equal(priceFor("gemini-3-pro-preview"), null);
   approx(costOf("gemini-2.5-pro", { input: 1_000_000, cacheWrite: 0, cacheRead: 0, output: 1_000_000 }), 11.25);
 });
 
@@ -937,7 +942,7 @@ test("renderForecastText warns on a stale table when a resume cost exists", () =
   const f = forecastResume(entries, { nowMs: new Date("2026-11-18T12:00:00Z").getTime() });
   assert.notEqual(f.estimatedResumeCostUsd, null);
   assert.doesNotMatch(renderForecastText(f, new Date("2026-11-23T00:00:00Z")), /days old/);
-  assert.match(renderForecastText(f, new Date("2027-02-01T00:00:00Z")), /price table v2026-11-20 is 73 days old/);
+  assert.match(renderForecastText(f, new Date("2027-02-01T00:00:00Z")), /price table v2026-11-29 is 64 days old/);
 });
 
 test("renderComparisonText carries through a caller-supplied staleness warning", () => {

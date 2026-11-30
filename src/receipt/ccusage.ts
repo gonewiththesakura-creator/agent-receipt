@@ -236,8 +236,8 @@ function inDateRange(e: LogEntry, opts: { since?: string; until?: string }): boo
  * daily report. `since` / `until` are inclusive YYYY-MM-DD bounds.
  *
  * Each day's receipt comes from buildReceipt(), so a provider-reported
- * cost (an OpenCode entry's recorded `cost`) is already in the row's
- * totalCost — the same precedence as the text receipt.
+ * cost (an OpenCode or Cline entry's recorded `cost`) is already in
+ * the row's totalCost — the same precedence as the text receipt.
  */
 export function buildCcusageDaily(
   entries: LogEntry[],

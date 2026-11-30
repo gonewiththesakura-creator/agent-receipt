@@ -10,7 +10,7 @@
  * unknown model instead of guessing: in that case the receipt reports
  * token counts only and says the price is unknown.
  *
- * Last verified 2026-11-20 against:
+ * Last verified 2026-11-29 against:
  *   - https://platform.claude.com/docs/en/about-claude/pricing
  *   - https://platform.openai.com/docs/pricing
  *   - https://ai.google.dev/gemini-api/docs/pricing
@@ -20,7 +20,49 @@
  * 5-family, Fable and Mythos model, so those sessions reported tokens
  * only. Both are fixed below.
  *
- * Gemini rows (Standard paid tier, per 1M tokens, verified 2026-11-20):
+ * 2026-11-29 re-verification (all three pages re-read):
+ *   - Claude rows: all unchanged (Opus 5.5 $4/$20, Sonnet 5.5 $2/$10,
+ *     Opus 4.5–4.8 $5/$25, Fable/Mythos 5.2 $8/$40, 5.1 $10/$50,
+ *     Sonnet 5 $2/$10 via its Batch row — the page's Standard cells
+ *     for Sonnet 5 render blank, batch $1/$5 implies $2/$10 standard).
+ *     New notes, no price change: Claude 4.7+ models use a newer
+ *     tokenizer (~30% more tokens for the same text — token counts,
+ *     not prices, shift); US-only `inference_geo` adds a 1.1x
+ *     multiplier and Fast mode doubles input/output on Fable 5.2 /
+ *     Opus 5.5 / Opus 5 / Opus 4.8 — a receipt cannot see either
+ *     setting, so the table keeps standard global pricing.
+ *   - OpenAI GPT-6 family rows: unchanged (6.2-astra $8/$40,
+ *     6.2-sol $2/$10, 6-astra $10/$50, 6.1-sol $2/$10, 6-cyber
+ *     $20/$100, 6-rosalind $10/$50). GPT-5 / GPT-5-Codex / GPT-4
+ *     rows were again not visible in the fetched copy of the page,
+ *     so those entries are unchanged and still carry the 2026-11-20
+ *     note below.
+ *   - Gemini rows: added gemini-3.1-pro-preview and
+ *     gemini-3-flash-preview (see below); 3.8/3.6-flash, 2.5-pro,
+ *     2.5-flash(-lite) unchanged. gemini-2.5-pro's deprecation is now
+ *     confirmed on the page: from 2026-12-01 its requests route to
+ *     gemini-3.8-flash.
+ *   - Deliberately NOT added: `gemini-3-pro-preview` — the Google
+ *     pricing page no longer lists a text model under that id (the
+ *     Pro line is now `gemini-3.1-pro-preview`), so there is no
+ *     published price to put in the table; it stays tokens-only.
+ *     `gemini-3-pro-image` — text I/O is priced as 3.1 Pro but image
+ *     output is $120/1M, and a receipt cannot split text from image
+ *     output, so no row. Gemini 4 Carbon / Argon — Standard rates
+ *     are $2/$10 through 2026-11-30 and $4/$20 from 2026-12-01; a
+ *     static row would be wrong within a day, so no row until the
+ *     post-Dec-1 rates are the stable ones.
+ *
+ * Gemini rows (Standard paid tier, per 1M tokens, verified 2026-11-29):
+ *   - gemini-3.1-pro-preview: $2.00 in / $12.00 out / $0.20 cached for
+ *     prompts <= 200k tokens; $4.00 / $18.00 / $0.40 above 200k. The
+ *     table uses the <= 200k rate, same convention as gemini-2.5-pro:
+ *     a long-prompt session may be understated, and the receipt still
+ *     says "estimate at list prices".
+ *   - gemini-3-flash-preview: $0.50 in / $3.00 out / $0.05 cached
+ *     (text/image/video; audio is $1.00/$0.10 — a receipt cannot
+ *     split audio from text tokens, so audio sessions may be
+ *     understated; the page calls it "our legacy Flash model").
  *   - gemini-3.8-flash and gemini-3.6-flash: $0.75 in / $3.75 out /
  *     $0.075 cached through 2026-12-31; $1.50 / $7.50 / $0.15 from
  *     2027-01-01. The table uses the through-2026-12-31 rates.
@@ -83,9 +125,9 @@ export interface ModelPrices {
   output: number;
 }
 
-export const PRICE_TABLE_VERSION = "2026-11-20";
+export const PRICE_TABLE_VERSION = "2026-11-29";
 export const PRICE_TABLE_SOURCE =
-  "Anthropic, OpenAI, and Google published list prices, verified 2026-11-20 against " +
+  "Anthropic, OpenAI, and Google published list prices, verified 2026-11-29 against " +
   "platform.claude.com/docs/en/about-claude/pricing, " +
   "platform.openai.com/docs/pricing, and " +
   "ai.google.dev/gemini-api/docs/pricing. Verify against the vendor pricing page " +
@@ -183,6 +225,8 @@ const TABLE: Array<{ prefix: string; prices: ModelPrices }> = [
   { prefix: "codex", prices: { input: 1.25, cacheWrite: 1.25, cacheRead: 0.125, output: 10 } },
   // Gemini family (Google). Cache write is 0: no per-token charge (see header).
   // Order matters: "gemini-2.5-flash-lite" before "gemini-2.5-flash".
+  { prefix: "gemini-3.1-pro-preview", prices: { input: 2, cacheWrite: 0, cacheRead: 0.2, output: 12 } },
+  { prefix: "gemini-3-flash-preview", prices: { input: 0.5, cacheWrite: 0, cacheRead: 0.05, output: 3 } },
   { prefix: "gemini-3.8-flash", prices: { input: 0.75, cacheWrite: 0, cacheRead: 0.075, output: 3.75 } },
   { prefix: "gemini-3.6-flash", prices: { input: 0.75, cacheWrite: 0, cacheRead: 0.075, output: 3.75 } },
   { prefix: "gemini-3.5-flash-lite", prices: { input: 0.3, cacheWrite: 0, cacheRead: 0.03, output: 2.5 } },

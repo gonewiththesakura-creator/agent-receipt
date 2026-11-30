@@ -1,0 +1,231 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-25T10:00:00.000Z",
+  "agent": "cline",
+  "sessionId": "sess-cli-1",
+  "messages": [
+    {
+      "id": "msg-1",
+      "role": "assistant",
+      "ts": 1795600800000,
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 5000,
+        "outputTokens": 400,
+        "cacheReadTokens": 2000,
+        "cacheWriteTokens": 1000,
+        "cost": 0.02
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "done"
+        }
+      ]
+    },
+    {
+      "id": "msg-2",
+      "role": "assistant",
+      "ts": 1795604400000,
+      "modelInfo": {
+        "id": "claude-haiku-4-1"
+      },
+      "metrics": {
+        "inputTokens": 100000,
+        "outputTokens": 50000,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "content": []
+    },
+    {
+      "id": "msg-3",
+      "role": "user",
+      "ts": 1795604400000,
+      "content": [
+        {
+          "type": "text",
+          "text": "hi"
+        }
+      ]
+    },
+    {
+      "id": "msg-4",
+      "role": "assistant",
+      "timestamp": "2026-11-25T12:00:00.000Z",
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 1000,
+        "outputTokens": 100,
+        "cacheReadTokens": 200,
+        "cacheWriteTokens": 100,
+        "cost": 0.005
+      },
+      "content": []
+    },
+    {
+      "id": "msg-5",
+      "role": "assistant",
+      "ts": 1795608000000,
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 500,
+        "outputTokens": 100,
+        "cacheReadTokens": 400,
+        "cacheWriteTokens": 200
+      },
+      "content": []
+    },
+    {
+      "id": "msg-6",
+      "role": "assistant",
+      "ts": "bad",
+      "timestamp": "2026-11-25T12:00:00.000Z",
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 100,
+        "outputTokens": 100,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "content": []
+    },
+    {
+      "id": "msg-7",
+      "role": "assistant",
+      "timestamp": "2026-11-25 12:00:00",
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 100,
+        "outputTokens": 100,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "content": []
+    },
+    {
+      "id": "msg-8",
+      "role": "assistant",
+      "ts": 1795608000000,
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+        "cost": 0.05
+      },
+      "content": []
+    },
+    {
+      "id": "msg-9",
+      "role": "assistant",
+      "ts": 1795608000000,
+      "modelInfo": {
+        "id": "Unknown"
+      },
+      "metrics": {
+        "inputTokens": 100,
+        "outputTokens": 100,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "content": []
+    },
+    {
+      "id": "msg-10",
+      "role": "assistant",
+      "ts": 1795608000000,
+      "modelInfo": {
+        "id": "deepseek/deepseek-v4-flash"
+      },
+      "metrics": {
+        "inputTokens": 2000,
+        "outputTokens": 300,
+        "cacheReadTokens": 500,
+        "cacheWriteTokens": 100
+      },
+      "content": []
+    },
+    {
+      "id": "msg-11",
+      "role": "assistant",
+      "ts": 1795608000000,
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 100,
+        "outputTokens": 100,
+        "cacheReadTokens": 0
+      },
+      "content": []
+    },
+    {
+      "id": "msg-12",
+      "role": "assistant",
+      "ts": 1795608000000,
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "content": []
+    },
+    {
+      "id": "msg-13",
+      "role": "assistant",
+      "ts": 1795608000000,
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 100.5,
+        "outputTokens": 100,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "content": []
+    },
+    {
+      "id": "msg-14",
+      "role": "assistant",
+      "timestamp": "2026-11-25T12:00:00.1234Z",
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 100,
+        "outputTokens": 100,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "content": []
+    },
+    {
+      "id": "msg-15",
+      "role": "assistant",
+      "timestamp": "2026-11-25T13:00:00.123Z",
+      "modelInfo": {
+        "id": "claude-sonnet-4-5"
+      },
+      "metrics": {
+        "inputTokens": 1000,
+        "outputTokens": 100,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0
+      },
+      "content": []
+    }
+  ]
+}

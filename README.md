@@ -41,7 +41,7 @@ git clone https://github.com/gonewiththesakura-creator/agent-receipt.git
 cd agent-receipt && npm install && npm run build
 node dist/cli.js daily
 
-# Receipt for today (reads ~/.claude/projects, ~/.codex/sessions, ~/.gemini/tmp, OpenCode's ~/.local/share/opencode, and the Cursor hook log ~/.agent-receipt/cursor-usage.jsonl)
+# Receipt for today (reads ~/.claude/projects, ~/.codex/sessions, ~/.gemini/tmp, OpenCode's ~/.local/share/opencode, Cline's ~/.cline and editor globalStorage, and the Cursor hook log ~/.agent-receipt/cursor-usage.jsonl)
 node dist/cli.js daily
 # Weekly report: the 3 most expensive sessions of the last 7 days, each with its main cost driver
 node dist/cli.js weekly [--date YYYY-MM-DD] [--days N] [--out ./reports]
@@ -327,6 +327,44 @@ node dist/cli.js daily --agent opencode
   source and docs; the parser's fixtures are synthetic mirrors of
   those shapes. See "Honest limits" for the fork-copy caveat.
 
+## Cline
+
+Cline sessions are read from the extension task logs in each editor's
+`globalStorage/saoudrizwan.claude-dev/tasks/<id>/ui_messages.json`
+(VS Code, Insiders, Cursor, Windsurf, VSCodium), from old CLI tasks in
+`~/.cline/data/tasks/<id>/ui_messages.json`, and from new CLI sessions
+in `~/.cline/data/sessions/<id>/<id>.messages.json`. `CLINE_DATA_DIR`
+(comma-separated) replaces the default locations. Session ids carry a
+`task:` (extension / old CLI) or `cli:` (new CLI) prefix:
+
+```bash
+node dist/cli.js daily --agent cline
+```
+
+- **Only completed work counts.** Only finished `api_req_started`
+  events / assistant messages are counted. All-zero, partial, or
+  missing-model / missing-timestamp / missing-counter entries,
+  deleted-request rollups, and subagent aggregations are skipped, not
+  estimated. For CLI input, which already includes cached tokens, the
+  fresh input is input − cacheRead − cacheWrite (ccusage's rule).
+- **Recorded cost is provider-reported — including $0.00.** A
+  `cost` in the log is used as-is and shown on the receipt
+  (`recordedCost: true` in `receipt.json`). Unlike OpenCode, where
+  `cost: 0` means "unknown", a recorded Cline $0.00 is a real zero.
+  Entries with no recorded cost fall back to the price table, and a
+  model with no price reports tokens only. Model ids are stored
+  as-is, with no normalisation and no provider-prefix stripping
+  (`deepseek/deepseek-v4-flash` has no price row, so it reports
+  tokens only).
+- **Not verified against a real Cline install yet.** The format
+  above was verified 2026-11-29 against ccusage's Cline adapter
+  docs and CLI transcript shapes; two points are marked ASSUMPTION
+  in the code (the CLI role-discrimination field and the extension
+  event's model location). Extension-event model attribution is the
+  most uncertain part — if real events carry no model id anywhere,
+  extension tasks parse 0 entries. CLI subagent sessions are not
+  read. See "Honest limits".
+
 ## How it works
 
 - **Sources.** Claude Code: `~/.claude/projects/<project>/<session>.jsonl`
@@ -356,12 +394,17 @@ node dist/cli.js daily --agent opencode
   "Manual records (local & free-tier usage)". OpenCode:
   `~/.local/share/opencode/opencode.db` (SQLite, primary) or
   `storage/message/<sessionID>/<messageID>.json` (legacy fallback);
-  see "OpenCode".
+  see "OpenCode". Cline: extension tasks in
+  `<editor>/globalStorage/saoudrizwan.claude-dev/tasks/<id>/ui_messages.json`,
+  old CLI tasks in `~/.cline/data/tasks/<id>/ui_messages.json`, new
+  CLI sessions in `~/.cline/data/sessions/<id>/<id>.messages.json`
+  (`CLINE_DATA_DIR` replaces the defaults); see "Cline".
 - **Pricing.** `src/pricing/prices.ts` is a versioned table
-  (current version `2026-11-20`, verified that day against the
+  (current version `2026-11-29`, verified that day against the
   Anthropic, OpenAI, and Google pricing pages) of published list prices. It
   covers the Claude 5 family, Fable, Mythos, GPT-6 variants, and Gemini
-  (3.8/3.6 Flash, 3.5 Flash-Lite, 2.5 Pro/Flash/Flash-Lite); the
+  (3.1 Pro Preview, 3 Flash Preview, 3.8/3.6 Flash, 3.5 Flash-Lite,
+  2.5 Pro/Flash/Flash-Lite); the
   2026-11-19 check fixed Opus 4.5–4.8, which the old table had priced
   3x too high. Claude Haiku 5.5 is intentionally unpriced — its price
   depends on prompt length, which a receipt cannot attribute, so it
@@ -470,6 +513,15 @@ Read this before relying on the tool:
   seq cutoff from the session table, which this parser does not
   implement yet. The parser was verified against ccusage's loader
   source, not a real OpenCode install — see "OpenCode".
+- **Cline: a recorded $0 is real, install unverified.** A Cline
+  receipt with `recordedCost: true` takes its dollars from the log's
+  own `cost` field — including a recorded $0.00, which for Cline is
+  a real zero, not the unknown-cost sentinel it is for OpenCode.
+  The parser was verified against ccusage's Cline adapter docs, not
+  a real Cline install: extension-event model attribution is the
+  most uncertain part, and if real events carry no model id
+  anywhere, extension tasks parse 0 entries. CLI subagent sessions
+  are not read — see "Cline".
 - **Manual records are user-reported, not verified.** `record` takes
   the model, token counts and any `--cost-usd` you type and writes them
   to `~/.agent-receipt/manual-usage.jsonl` as given. Nothing checks

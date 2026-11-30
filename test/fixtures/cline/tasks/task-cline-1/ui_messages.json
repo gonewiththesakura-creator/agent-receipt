@@ -1,0 +1,113 @@
+[
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "api_req_started",
+    "text": "{\"tokensIn\": 1000, \"tokensOut\": 500, \"cacheReads\": 2000, \"cacheWrites\": 300, \"cost\": 0.0123}",
+    "modelInfo": {
+      "modelId": "claude-sonnet-4-5"
+    }
+  },
+  {
+    "ts": 1795604400000,
+    "type": "say",
+    "say": "api_req_started",
+    "text": "{\"tokensIn\": 100000, \"tokensOut\": 50000, \"cacheReads\": 0, \"cacheWrites\": 0, \"cost\": 0}",
+    "modelInfo": {
+      "modelId": "claude-haiku-4-1"
+    }
+  },
+  {
+    "ts": 1795608000000,
+    "type": "say",
+    "say": "api_req_started",
+    "text": "{\"tokensIn\": 100, \"tokensOut\": 50, \"cacheReads\": 0, \"cacheWrites\": 0}",
+    "modelInfo": {
+      "modelId": "some-future-model-9"
+    }
+  },
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "text",
+    "text": "hello"
+  },
+  {
+    "ts": 1795600800000,
+    "type": "ask",
+    "ask": "followup",
+    "text": "continue?"
+  },
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "api_req_started",
+    "text": "{\"tokensIn\": 999, \"tokensOut\": 999, \"cacheReads\": 0, \"cacheWrites\": 0, \"cost\": 0.5}",
+    "modelInfo": {
+      "modelId": "claude-sonnet-4-5"
+    },
+    "partial": true
+  },
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "deleted_api_reqs",
+    "text": "[0]"
+  },
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "subagent_usage",
+    "text": "{\"tokensIn\": 999, \"tokensOut\": 999, \"cacheReads\": 0, \"cacheWrites\": 0}"
+  },
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "api_req_started",
+    "text": "{\"tokensIn\": 0, \"tokensOut\": 0, \"cacheReads\": 0, \"cacheWrites\": 0, \"cost\": 0}",
+    "modelInfo": {
+      "modelId": "claude-sonnet-4-5"
+    }
+  },
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "api_req_started",
+    "text": "{\"tokensIn\": 100, \"tokensOut\": 50, \"cacheReads\": 0, \"cacheWrites\": 0}",
+    "modelInfo": {
+      "modelId": "unknown"
+    }
+  },
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "api_req_started",
+    "text": "{\"tokensIn\": 100, \"tokensOut\": 50, \"cacheReads\": 0}",
+    "modelInfo": {
+      "modelId": "claude-sonnet-4-5"
+    }
+  },
+  {
+    "type": "say",
+    "say": "api_req_started",
+    "text": "{\"tokensIn\": 100, \"tokensOut\": 50, \"cacheReads\": 0, \"cacheWrites\": 0}",
+    "modelInfo": {
+      "modelId": "claude-sonnet-4-5"
+    }
+  },
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "api_req_started",
+    "text": "not json",
+    "modelInfo": {
+      "modelId": "claude-sonnet-4-5"
+    }
+  },
+  {
+    "ts": 1795600800000,
+    "type": "say",
+    "say": "api_req_started",
+    "text": "{\"tokensIn\": 100, \"tokensOut\": 50, \"cacheReads\": 0, \"cacheWrites\": 0, \"cost\": 0.001, \"modelInfo\": {\"modelId\": \"claude-sonnet-4-5\"}}"
+  }
+]

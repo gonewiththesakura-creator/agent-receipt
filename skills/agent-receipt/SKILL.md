@@ -1,13 +1,13 @@
 ---
 name: agent-receipt
-description: "当用户问 AI 编程会话花了多少钱、为什么这么贵、怎么控成本、换了模型或装了省 token 插件后到底省了多少时使用：为 Claude Code、Codex、Gemini CLI、OpenCode 或 Cursor 会话生成成本收据、解释贵的原因、预测 resume 成本、报告模型切换、对比两个时期的收据、或给会话加硬性上限；本地模型或免费额度用量没有日志时，用 record 手动记一笔。触发场景包括“这次会话花了多少钱”“为什么这么贵”“缓存重写花了多少”“resume 一下要多少钱”“帮我把这次会话成本控在 5 美元内”“有没有偷偷换模型”“上周比这周贵多少”。不要在用户只问通用计费规则、只想看厂商账单、或讨论与成本无关的编码问题时触发；也不要在没有本地会话日志时编造收据。Cursor 只有 token 数、没有美元金额（见下文“Cursor”）。"
+description: "当用户问 AI 编程会话花了多少钱、为什么这么贵、怎么控成本、换了模型或装了省 token 插件后到底省了多少时使用：为 Claude Code、Codex、Gemini CLI、OpenCode、Cline 或 Cursor 会话生成成本收据、解释贵的原因、预测 resume 成本、报告模型切换、对比两个时期的收据、或给会话加硬性上限；本地模型或免费额度用量没有日志时，用 record 手动记一笔。触发场景包括“这次会话花了多少钱”“为什么这么贵”“缓存重写花了多少”“resume 一下要多少钱”“帮我把这次会话成本控在 5 美元内”“有没有偷偷换模型”“上周比这周贵多少”。不要在用户只问通用计费规则、只想看厂商账单、或讨论与成本无关的编码问题时触发；也不要在没有本地会话日志时编造收据。Cursor 只有 token 数、没有美元金额（见下文“Cursor”）。"
 license: MIT
-compatibility: 需要 Node.js >= 20 与本地 Claude Code（~/.claude/projects）、Codex（~/.codex/sessions）、Gemini CLI（~/.gemini/tmp）、OpenCode（~/.local/share/opencode，SQLite 需 Node >= 22.5）会话日志、Cursor hook 日志（~/.agent-receipt/cursor-usage.jsonl）或手动 record 的用量（~/.agent-receipt/manual-usage.jsonl）；除 record 只追加一行本地日志外只读解析，不联网、不上传。
+compatibility: 需要 Node.js >= 20 与本地 Claude Code（~/.claude/projects）、Codex（~/.codex/sessions）、Gemini CLI（~/.gemini/tmp）、OpenCode（~/.local/share/opencode，SQLite 需 Node >= 22.5）、Cline（编辑器扩展 globalStorage 与 ~/.cline）会话日志、Cursor hook 日志（~/.agent-receipt/cursor-usage.jsonl）或手动 record 的用量（~/.agent-receipt/manual-usage.jsonl）；除 record 只追加一行本地日志外只读解析，不联网、不上传。
 ---
 
 # agent-receipt —— AI 编程会话的成本收据
 
-给 Claude Code / Codex / Gemini CLI / OpenCode / Cursor 会话算一笔明白账：这笔钱花在哪、为什么贵、下一步怎么省。
+给 Claude Code / Codex / Gemini CLI / OpenCode / Cline / Cursor 会话算一笔明白账：这笔钱花在哪、为什么贵、下一步怎么省。
 所有金额与 token 数都由本地 CLI 确定性算出，skill 本身绝不自己算钱。
 Cursor 只有 token 数、没有美元金额（见下文“Cursor”）。
 
@@ -27,7 +27,7 @@ Cursor 只有 token 数、没有美元金额（见下文“Cursor”）。
 | 用户想做的事 | 怎么做（脚本路径以本 skill 目录为准） |
 |---|---|
 | 看今天 / 本周 / 本月 / 某会话的收据 | `node scripts/receipt.mjs daily`、`weekly`、`monthly`、`session <id>` 或 `receipt --file <会话 .jsonl>`，见 `scripts/receipt.mjs` |
-| 只看某一个 agent 的收据 | 同上加 `--agent gemini`（`claude|codex|gemini|cursor|opencode|all`，默认 all；Gemini 日志在 `~/.gemini/tmp/<项目>/chats/session-*.jsonl`；OpenCode 日志在 `~/.local/share/opencode`（SQLite 主源，Node >= 22.5 才读得到，否则只读 `storage/message/*.json` 旧格式）；Cursor 日志在 `~/.agent-receipt/cursor-usage.jsonl`，见下文“Cursor”） |
+| 只看某一个 agent 的收据 | 同上加 `--agent gemini`（`claude|codex|gemini|cursor|opencode|cline|all`，默认 all；Gemini 日志在 `~/.gemini/tmp/<项目>/chats/session-*.jsonl`；OpenCode 日志在 `~/.local/share/opencode`（SQLite 主源，Node >= 22.5 才读得到，否则只读 `storage/message/*.json` 旧格式）；Cline 日志在编辑器扩展的 `globalStorage/saoudrizwan.claude-dev/tasks/` 与 `~/.cline/data/`（见下文“Cline”）；Cursor 日志在 `~/.agent-receipt/cursor-usage.jsonl`，见下文“Cursor”） |
 | 问“这周最贵的是什么” | `node scripts/receipt.mjs weekly [--date YYYY-MM-DD] [--days N]`：窗口内最贵的 3 个会话，各带主因 |
 | 问“换了模型 / 装了省 token 插件后到底省了多少” | `node scripts/receipt.mjs compare --before-date <日期> --after-date <日期>`，或 `compare --before <收据 A.json> --after <收据 B.json>`：逐项差值 + 一句话结论与最大省钱项；任一边没有标价时只比 token，不编美元 |
 | 想把用量数据喂给 ccusage 的看板或脚本 | `node scripts/receipt.mjs export --format ccusage [--section daily\|monthly\|session] [--since <日期>] [--until <日期>] [--out <文件>]`：按 ccusage `daily` / `monthly` / `session --json` 的形状导出（`{"daily": [...], "totals": {...}}`，另两种换 `monthly` / `session` 键；session 行的 `period` 是会话 id），stdout 是纯 JSON；没有标价的模型按 ccusage 的规则记 cost 0 + `missingPricing`，不编美元 |
@@ -125,6 +125,20 @@ Cursor 只有 token 数、没有美元金额（见下文“Cursor”）。
   表。`claude-agent` 的行会被跳过（那是 Claude Code 的套壳，算进
   去会在 `daily --agent all` 里重复记账）；fork 出来的会话里被复制
   的用量可能被记两次。
+- Cline 的成本也是**厂商报的，不是标价算的**：收据上
+  `recordedCost: true` 时必须告诉用户“这部分美元是 Cline 日志
+  里记的 `cost`，照单全收，不是按公开标价估算的”，也不要把它说
+  成账单；和 OpenCode 不同，Cline 记的 `cost: 0` 是真的 $0（不是
+  成本未知），不会回落到标价表。扩展任务只认已完成的
+  `api_req_started` 事件（`partial`、删请求的汇总、子代理汇总都
+  不算）；CLI 会话的 `inputTokens` 本来就含缓存 token，收据里的
+  fresh input 是扣掉缓存读/写之后剩下的。会话 id 带
+  `task:` / `cli:` 前缀，扩展任务和 CLI 会话即使同名也不会并成
+  一个。模型 id 按日志原样记（可能带 `provider/` 前缀，如
+  `deepseek/deepseek-v4-flash`），标价表里没有就只报 token 数。
+  子代理自己的 CLI 会话读不到（转录本不在 `<id>/<id>.messages.json`
+  的位置）。Cline 解析器尚未拿真实安装验证过，格式来自 ccusage
+  的 Cline 适配器文档与 CLI 转录本实测形状。
 
 ## 边界情况
 

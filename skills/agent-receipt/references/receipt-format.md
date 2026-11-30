@@ -10,9 +10,9 @@
 
 | 字段 | 含义 | 解释时怎么用 |
 |---|---|---|
-| `agent` | `claude`、`codex`、`gemini`、`cursor`、`opencode` 或 `manual` | 说明收据是哪个 agent 的 |
+| `agent` | `claude`、`codex`、`gemini`、`cursor`、`opencode`、`cline` 或 `manual` | 说明收据是哪个 agent 的 |
 | `userReportedCost` | 是否含用户手动记的成本（`record --cost-usd`） | 为 `true` 时必须说明“这部分美元是用户自己报的，不是厂商标价算的” |
-| `recordedCost` | 是否含厂商报的成本（OpenCode 日志里的 `cost`，只在 `cost > 0` 时记） | 为 `true` 时必须说明“这部分美元是 OpenCode 日志里记的成本，照单全收，不是按公开标价估算的”；`cost: 0` 不是真的 $0，只是成本未知、回落到标价表 |
+| `recordedCost` | 是否含厂商报的成本（OpenCode 日志里的 `cost`，只在 `cost > 0` 时记；Cline 日志里的 `cost`，`cost: 0` 也记，因为对 Cline 来说那是真的 $0） | 为 `true` 时必须说明“这部分美元是 OpenCode / Cline 日志里记的成本，照单全收，不是按公开标价估算的”；OpenCode 的 `cost: 0` 不是真的 $0，只是成本未知、回落到标价表 |
 | `sessionId` / `project` | 会话与项目 | 定位是哪一次会话 |
 | `models` | 会话里出现过的模型 | 说明涉及哪些模型 |
 | `entryCount` / `skippedLines` | 消息条数 / 跳过的坏行数 | 跳过的行数要如实提，不要略过 |

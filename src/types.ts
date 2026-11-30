@@ -29,8 +29,8 @@ export function totalTokens(u: Usage): number {
 
 /** One parsed message / API call from a session log. */
 export interface LogEntry {
-  /** Agent that produced the log: "claude", "codex", "gemini", "cursor", "opencode", or "manual". */
-  agent: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "manual";
+  /** Agent that produced the log: "claude", "codex", "gemini", "cursor", "opencode", "cline", or "manual". */
+  agent: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "cline" | "manual";
   /** Session id (file name or explicit id), if known. */
   sessionId: string | undefined;
   /** Project name, if the log path carries one. */
@@ -52,15 +52,19 @@ export interface LogEntry {
    */
   costUsd?: number;
   /**
-   * Provider-reported cost for this entry, in USD (OpenCode only,
-   * from the log's `cost` field, only when cost > 0). Like costUsd it
-   * replaces the price-table lookup for this entry — but unlike a
-   * manual record it is reported by the provider, not typed by the
-   * user, so it is taken as given, not a list-price estimate. Never
-   * set to 0: in OpenCode logs cost 0 is an unknown-cost sentinel,
-   * not a real $0 (a cost-0 entry falls back to the price table).
-   * A recorded total cannot be split, so a recorded entry's
-   * cache-rewrite / resume share stays unknown (see buildReceipt).
+   * Provider-reported cost for this entry, in USD (OpenCode and Cline,
+   * from the log's `cost` field). Like costUsd it replaces the
+   * price-table lookup for this entry — but unlike a manual record it
+   * is reported by the provider, not typed by the user, so it is taken
+   * as given, not a list-price estimate. OpenCode and Cline differ on
+   * zero: in OpenCode logs cost 0 is an unknown-cost sentinel, never a
+   * real $0, so an OpenCode entry never stores 0 (a cost-0 entry falls
+   * back to the price table); in Cline logs a recorded $0.00 IS a real
+   * $0, distinct from a missing cost, so a Cline entry stores 0 and
+   * the receipt uses 0 instead of the price table. A recorded total
+   * cannot be split, so a recorded entry's cache-rewrite / resume
+   * share stays unknown (see buildReceipt) — unless the recorded cost
+   * is 0, in which case the share is 0 too.
    */
   recordedCostUsd?: number;
   /**

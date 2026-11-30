@@ -6,16 +6,16 @@
 ## 口径
 
 - 金额来自 `src/pricing/prices.ts` 的版本化标价表（当前版本见收据
-  上的 `priceTableVersion`，2026-11-20 对 Anthropic、OpenAI 与 Google
+  上的 `priceTableVersion`，2026-11-29 对 Anthropic、OpenAI 与 Google
   定价页核实过），按“公开标价”折算，不是发票。覆盖 Claude 5 系列、
-  Fable、Mythos、GPT-6 变体与 Gemini（3.8/3.6 Flash、3.5 Flash-Lite、
-  2.5 Pro/Flash/Flash-Lite）；
+  Fable、Mythos、GPT-6 变体与 Gemini（3.1 Pro Preview、3 Flash Preview、
+  3.8/3.6 Flash、3.5 Flash-Lite、2.5 Pro/Flash/Flash-Lite）；
   那次核实修掉了 Opus 4.5–4.8 被高估 3 倍的错误。
 - Gemini 的两个保留口径（标价表头文件里有同样说明）：
-  2.5 Pro 按 ≤20 万 token 提示词那档标价，超长提示词实际更贵，
-  收据可能低估；3.6/3.8 Flash 的价格 2027-01-01 起翻倍，
-  表里是 2026-12-31 之前的价格。遇到用户问 Gemini 金额准不准，
-  把这两句原样告诉他，不要自己换算。
+  2.5 Pro 与 3.1 Pro Preview 按 ≤20 万 token 提示词那档标价，超长
+  提示词实际更贵，收据可能低估；3.6/3.8 Flash 的价格 2027-01-01
+  起翻倍，表里是 2026-12-31 之前的价格。遇到用户问 Gemini 金额
+  准不准，把这两句原样告诉他，不要自己换算。
 - 报金额时必须同时说：**按公开标价估算，不是你的发票**。厂商
   控制台才是权威账单。
 - 标价会变：厂商改价、改模型 id、改缓存 TTL，收据都可能变。
@@ -23,7 +23,7 @@
 - 标价表过期会提醒：表超过 30 天没核实、且报告里有美元数字时，
   收据、周报、预测与对比都会印一行警告（`price table v… is N days
   old`），提醒先去厂商定价页核对再信美元数；只有 token 数的报告
-  不提醒。判断完全本地、不联网。2026-11-20 的表从 2026-12-21 起
+  不提醒。判断完全本地、不联网。2026-11-29 的表从 2026-12-30 起
   提醒，正好赶在 Gemini 3.6/3.8 Flash 2027-01-01 涨价之前。
 
 ## 表里没有的模型

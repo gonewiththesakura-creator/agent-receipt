@@ -10,7 +10,7 @@ export interface CapOptions {
   quotaTokens?: number;
   quotaPct?: number;
   logDir?: string;
-  agent?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "manual" | "all";
+  agent?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "cline" | "manual" | "all";
   outDir?: string;
   pollMs?: number;
 }

@@ -15,6 +15,7 @@ import { parseGeminiFile } from "./parsers/gemini.js";
 import { parseCursorFile } from "./parsers/cursor.js";
 import { parseManualFile } from "./parsers/manual.js";
 import { parseOpencodeFile } from "./parsers/opencode.js";
+import { parseClineFile } from "./parsers/cline.js";
 import { discoverLogs, groupBySession, parsersForFile, parseWithOrder, defaultCursorDir, MANUAL_USAGE_FILE } from "./parsers/index.js";
 import { readFileSync } from "node:fs";
 import { buildReceipt } from "./receipt/receipt.js";
@@ -46,16 +47,16 @@ function usage(): string {
   return `agent-receipt ${VERSION} — a cost receipt for AI coding agents (local-first)
 
 Usage:
-  agent-receipt daily [--date YYYY-MM-DD] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR]
-  agent-receipt monthly [--month YYYY-MM] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR]
-  agent-receipt weekly [--date YYYY-MM-DD] [--days N] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR] [--out DIR]
+  agent-receipt daily [--date YYYY-MM-DD] [--agent claude|codex|gemini|cursor|opencode|cline|all] [--log-dir DIR]
+  agent-receipt monthly [--month YYYY-MM] [--agent claude|codex|gemini|cursor|opencode|cline|all] [--log-dir DIR]
+  agent-receipt weekly [--date YYYY-MM-DD] [--days N] [--agent claude|codex|gemini|cursor|opencode|cline|all] [--log-dir DIR] [--out DIR]
   agent-receipt session <id> [--log-dir DIR]
   agent-receipt receipt [--file PATH] [--log-dir DIR] [--out DIR]
-  agent-receipt statusline [--file PATH] [--log-dir DIR] [--agent claude|codex|gemini|cursor|opencode|all] [--no-cost]
+  agent-receipt statusline [--file PATH] [--log-dir DIR] [--agent claude|codex|gemini|cursor|opencode|cline|all] [--no-cost]
   agent-receipt explain --file receipt.json   explain a receipt (rule-based; numbers only from the receipt)
   agent-receipt compare --before receipt-a.json --after receipt-b.json
-  agent-receipt compare --before-date YYYY-MM-DD --after-date YYYY-MM-DD [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR]
-  agent-receipt export --format ccusage [--section daily|monthly|session] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--agent claude|codex|gemini|cursor|opencode|all] [--log-dir DIR] [--out FILE]
+  agent-receipt compare --before-date YYYY-MM-DD --after-date YYYY-MM-DD [--agent claude|codex|gemini|cursor|opencode|cline|all] [--log-dir DIR]
+  agent-receipt export --format ccusage [--section daily|monthly|session] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--agent claude|codex|gemini|cursor|opencode|cline|all] [--log-dir DIR] [--out FILE]
   agent-receipt record --model <id> --input N --output N [--cache-read N] [--cache-write N] [--source NAME] [--project NAME] [--session ID] [--cost-usd X] [--ts ISO] [--log-file PATH]
   agent-receipt check [--file PATH] [--log-dir DIR]        model-switch report
   agent-receipt resume --forecast --file PATH [--ttl-minutes N]
@@ -75,7 +76,7 @@ interface Flags {
   date?: string;
   month?: string;
   days?: number;
-  agent?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "manual" | "all";
+  agent?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "cline" | "manual" | "all";
   logDir?: string;
   file?: string;
   out?: string;
@@ -150,7 +151,7 @@ function parseFlags(args: string[]): { flags: Flags; rest: string[] } {
   return { flags, rest };
 }
 
-function loadEntries(flags: Flags, agentHint?: "claude" | "codex" | "gemini" | "cursor" | "opencode"): ParseResult {
+function loadEntries(flags: Flags, agentHint?: "claude" | "codex" | "gemini" | "cursor" | "opencode" | "cline"): ParseResult {
   if (flags.file) {
     // First guess: explicit hint, else a "codex" filename means Codex
     // (a Claude-shaped parser would otherwise misread Codex lines,
@@ -162,7 +163,11 @@ function loadEntries(flags: Flags, agentHint?: "claude" | "codex" | "gemini" | "
           ? parseGeminiFile(flags.file)
           : agentHint === "opencode" || (agentHint === undefined && flags.file.includes("opencode"))
             ? parseOpencodeFile(flags.file)
-            : agentHint === "cursor" || (agentHint === undefined && flags.file.includes("cursor-usage"))
+            : agentHint === "cline" ||
+                (agentHint === undefined &&
+                  (flags.file.endsWith("ui_messages.json") || flags.file.endsWith(".messages.json")))
+              ? parseClineFile(flags.file)
+              : agentHint === "cursor" || (agentHint === undefined && flags.file.includes("cursor-usage"))
               ? parseCursorFile(flags.file)
               : parseClaudeFile(flags.file);
     if (first.entries.length > 0) return first;

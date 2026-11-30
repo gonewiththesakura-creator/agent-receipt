@@ -68,7 +68,7 @@ export function renderReceiptText(r: Receipt, now: Date = new Date()): string {
     lines.push("Note: this receipt includes user-reported costs (manual records) — taken as given, not vendor prices.");
   }
   if (r.recordedCost) {
-    lines.push("Note: this receipt includes provider-reported costs (OpenCode) — taken as given, not list-price estimates.");
+    lines.push("Note: this receipt includes provider-reported costs (OpenCode / Cline) — taken as given, not list-price estimates.");
   }
   lines.push(r.estimateNote);
   lines.push(`Price table version: ${r.priceTableVersion}`);
@@ -117,7 +117,7 @@ export function renderReceiptMarkdown(r: Receipt, now: Date = new Date()): strin
     md.push("> This receipt includes user-reported costs (manual records) — taken as given, not vendor prices.");
   }
   if (r.recordedCost) {
-    md.push("> This receipt includes provider-reported costs (OpenCode) — taken as given, not list-price estimates.");
+    md.push("> This receipt includes provider-reported costs (OpenCode / Cline) — taken as given, not list-price estimates.");
   }
   const stale = priceTableStalenessWarning(r.priceTableVersion, r.costUsd !== null, now);
   if (stale) md.push(`> ${stale}`);

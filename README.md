@@ -10,7 +10,9 @@ A cost receipt for AI coding agents. Local-first, no cloud, no uploads.
 > 开源免费（MIT），现在没有任何付费墙。赞助只用于支持维护。
 >
 > 联系与赞助请走 GitHub：[gonewiththesakura-creator/agent-receipt](https://github.com/gonewiththesakura-creator/agent-receipt)
-> 的 Issues / Discussions。
+> 的 Issues / Discussions，或通过 [爱发电创作者主页](https://afdian.com/a/AIwenXZ) 自愿赞助维护。
+>
+> 如需要**免编译 Windows 一键部署包 + 独立 HTML 可视化成本看板生成器 + 三端 Hook 模板**（核心 CLI 仍保持 MIT 开源免费），也欢迎查看配套整合包：[Agent Receipt 部署与可视化看板包](https://afdian.com/item/08e4520eef0711f183a052540025c377)。
 >
 > （目前暂无赞助商。变现方向见 [docs/monetization.md](docs/monetization.md)。）
 

@@ -4,6 +4,8 @@
 
 A cost receipt for AI coding agents. Local-first, no cloud, no uploads.
 
+> 🌐 **Try it free in browser (100% client-side, zero uploads):** https://gonewiththesakura-creator.github.io/agent-receipt/
+
 ## Sponsors
 
 > 欢迎赞助本项目。赞助是自愿的，不解锁任何功能——核心功能永远

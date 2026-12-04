@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Receipt Online · Free AI Coding Session Cost &amp; Cache-Rewrite Analyzer</title>
+  <meta name="description" content="100% browser-local analyzer for Claude Code, Codex CLI, Gemini CLI &amp; Cursor logs. Instantly spot cache rewrites, model switch spikes, and subagent token burn without uploading logs." />
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #121826;
+      --card-2: #182133;
+      --border: #243047;
+      --text: #eef2f9;
+      --muted: #93a4be;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --blue: #60a5fa;
+      --red: #f87171;
+      --accent: #6366f1;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      background: radial-gradient(1000px 520px at 15% -10%, rgba(99,102,241,.18), transparent 60%),
+                  radial-gradient(900px 500px at 90% 0%, rgba(52,211,153,.10), transparent 55%),
+                  var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 28px 18px 64px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 42px; height: 42px; border-radius: 11px;
+      background: linear-gradient(135deg, var(--accent), var(--green));
+      display: grid; place-items: center; font-weight: 800; color: #fff;
+    }
+    h1 { margin: 0; font-size: 1.38rem; }
+    .sub { color: var(--muted); font-size: .9rem; margin: 2px 0 0; }
+    .btn {
+      border: 1px solid var(--border); background: var(--card-2); color: var(--text);
+      padding: 8px 14px; border-radius: 10px; font-size: .88rem; cursor: pointer; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), #4f46e5); border-color: transparent; color: #fff; }
+    .btn-green { background: rgba(52,211,153,.14); border-color: rgba(52,211,153,.4); color: var(--green); }
+    .card {
+      background: rgba(18,24,38,.94); border: 1px solid var(--border); border-radius: 14px;
+      padding: 20px; margin-bottom: 18px;
+    }
+    .dropzone {
+      border: 2px dashed #32415c; border-radius: 12px; padding: 24px 16px; text-align: center;
+      background: rgba(24,33,51,.55); cursor: pointer;
+    }
+    .dropzone.dragover { border-color: var(--green); background: rgba(52,211,153,.08); }
+    textarea {
+      width: 100%; min-height: 126px; margin-top: 12px; padding: 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: #0a0e16; color: #d5e0f2;
+      font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px;
+    }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; justify-content: space-between; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi { background: var(--card-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .kpi .k { color: var(--muted); font-size: .78rem; text-transform: uppercase; }
+    .kpi .v { font-size: 1.35rem; font-weight: 800; margin-top: 2px; color: var(--green); }
+    .kpi .v.amber { color: var(--amber); } .kpi .v.red { color: var(--red); } .kpi .v.blue { color: var(--blue); }
+    .driver {
+      border: 1px solid var(--border); border-left: 4px solid var(--amber); border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 10px; background: var(--card-2);
+    }
+    .promo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin-top: 12px; }
+    .promo {
+      background: linear-gradient(180deg, rgba(24,33,51,.95), rgba(14,19,30,.95));
+      border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .promo h3 { margin: 0 0 6px; font-size: 1rem; }
+    .promo p { margin: 0 0 12px; font-size: .86rem; color: var(--muted); }
+    .price-row { display: flex; align-items: center; justify-content: space-between; }
+    .price { font-weight: 800; color: var(--green); font-size: 1.05rem; }
+    .hidden { display: none; }
+    footer { text-align: center; color: var(--muted); font-size: .82rem; margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">AR</div>
+        <div>
+          <h1>Agent Receipt Online · AI Coding Cost Receipt</h1>
+          <p class="sub">100% client-side log parser (zero uploads) · Claude Code, Codex, Gemini CLI &amp; Cursor JSONL</p>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn" href="https://github.com/gonewiththesakura-creator/agent-receipt" target="_blank" rel="noopener">GitHub CLI (MIT)</a>
+        <a class="btn" href="https://gonewiththesakura-creator.github.io/comfyui-doctor/" target="_blank" rel="noopener">ComfyUI-Doctor Online</a>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="dropzone" id="dropzone">
+        <strong>Drop a session `.jsonl` / `.json` log here, or click to pick a file</strong>
+        <span style="color:var(--muted);font-size:.88rem;">Parses input/output/cache_read/cache_write tokens &amp; explains unexpected cost spikes locally</span>
+        <input type="file" id="fileInput" accept=".json,.jsonl,.txt" class="hidden" />
+      </div>
+      <textarea id="logInput" placeholder="Paste JSONL / JSON session usage lines here..."></textarea>
+      <div class="toolbar">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" id="scanBtn" type="button">Analyze Session Receipt</button>
+          <button class="btn btn-green" id="sampleBtn" type="button">Load Sample Expensive Session</button>
+          <button class="btn" id="clearBtn" type="button">Clear</button>
+        </div>
+        <span id="meta" style="color:var(--muted);font-size:.84rem;"></span>
+      </div>
+    </section>
+
+    <section class="card hidden" id="resultCard">
+      <div class="kpis" id="kpis"></div>
+      <div id="drivers"></div>
+    </section>
+
+    <section class="card">
+      <h2 style="margin:0 0 6px;font-size:1.1rem;">Want One-Click Local HTML Dashboards + Hard-Cap Hooks?</h2>
+      <p style="margin:0;color:var(--muted);font-size:.88rem;">
+        <code>agent-receipt</code> CLI is 100% MIT open-source forever. For zero-compile Windows scripts, offline HTML dashboards, and Claude Code / Cursor budget-cap hooks:
+      </p>
+      <div class="promo-grid">
+        <div class="promo">
+          <div>
+            <h3>Agent Receipt 部署包 (HTML看板 + Hook)</h3>
+            <p>免编译开箱即用脚本 + 单文件深色消费报表 + Claude/Cursor 防烧钱熔断 Hook 模板。</p>
+          </div>
+          <div class="price-row">
+            <span class="price">¥29</span>
+            <a class="btn btn-primary" href="https://afdian.com/item/08e4520eef0711f183a052540025c377" target="_blank" rel="noopener">立即获取 →</a>
+          </div>
+        </div>
+        <div class="promo">
+          <div>
+            <h3>ComfyUI-Doctor 12G 显存体检修复包</h3>
+            <p>Windows 拖拽秒查工作流断链、Wan 2.2 帧对齐与 `--fix-12g` 一键降显存副本。</p>
+          </div>
+          <div class="price-row">
+            <span class="price">¥29</span>
+            <a class="btn" href="https://afdian.com/item/5099d848ef1c11f1931d525400c8052f" target="_blank" rel="noopener">查看工具包 →</a>
+          </div>
+        </div>
+        <div class="promo">
+          <div>
+            <h3>AI 漫剧 + Wan 2.2 12G 实测整合包</h3>
+            <p>5300+ 漫剧资产库 + RTX 3060 12G 实测稳定 11s 动作迁移工作流。</p>
+          </div>
+          <div class="price-row">
+            <span class="price">¥39</span>
+            <a class="btn" href="https://afdian.com/item/20a7e1dcef0011f1950f525400c8052f" target="_blank" rel="noopener">查看整合包 →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      MIT Open-Source Core · <a href="https://afdian.com/a/AIwenXZ" target="_blank" rel="noopener">爱发电创作者主页</a> ·
+      <a href="https://sakura.dreamapi.club" target="_blank" rel="noopener">Sakura Dev Studio</a>
+    </footer>
+  </div>
+
+  <script>
+  (function () {
+    const MODEL_RATES_PER_1M = {
+      "opus": { in: 15.0, cacheWrite: 18.75, cacheRead: 1.5, out: 75.0 },
+      "sonnet": { in: 3.0, cacheWrite: 3.75, cacheRead: 0.3, out: 15.0 },
+      "haiku": { in: 0.8, cacheWrite: 1.0, cacheRead: 0.08, out: 4.0 },
+      "gpt-5": { in: 2.5, cacheWrite: 2.5, cacheRead: 0.25, out: 10.0 },
+      "gemini": { in: 1.25, cacheWrite: 1.25, cacheRead: 0.31, out: 5.0 },
+      "default": { in: 3.0, cacheWrite: 3.75, cacheRead: 0.3, out: 15.0 }
+    };
+
+    function pickRate(model) {
+      const m = String(model || "").toLowerCase();
+      for (const k of Object.keys(MODEL_RATES_PER_1M)) {
+        if (k !== "default" && m.includes(k)) return MODEL_RATES_PER_1M[k];
+      }
+      return MODEL_RATES_PER_1M.default;
+    }
+
+    function parseEntries(text) {
+      const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const out = [];
+      try {
+        const whole = JSON.parse(text);
+        if (Array.isArray(whole)) return whole;
+        if (whole && typeof whole === "object") return [whole];
+      } catch (_) {}
+      for (const ln of lines) {
+        try { out.push(JSON.parse(ln)); } catch (_) {}
+      }
+      return out;
+    }
+
+    function extractUsage(obj) {
+      const u = obj.usage || (obj.message && obj.message.usage) || obj;
+      const model = obj.model || (obj.message && obj.message.model) || obj.modelName || "claude-sonnet-4-5";
+      const input = Number(u.input_tokens ?? u.inputTokens ?? u.prompt_tokens ?? 0) || 0;
+      const output = Number(u.output_tokens ?? u.outputTokens ?? u.completion_tokens ?? 0) || 0;
+      const cacheWrite = Number(u.cache_creation_input_tokens ?? u.cacheCreationTokens ?? u.cache_write_tokens ?? 0) || 0;
+      const cacheRead = Number(u.cache_read_input_tokens ?? u.cacheReadTokens ?? u.cached_tokens ?? 0) || 0;
+      const explicitCost = Number(obj.cost_usd ?? obj.costUsd ?? obj.totalCost ?? NaN);
+      const r = pickRate(model);
+      const calcCost = (input * r.in + cacheWrite * r.cacheWrite + cacheRead * r.cacheRead + output * r.out) / 1e6;
+      const cost = Number.isFinite(explicitCost) ? explicitCost : calcCost;
+      return { model: String(model), input, output, cacheWrite, cacheRead, cost, isSubagent: Boolean(obj.isSidechain || obj.subagent) };
+    }
+
+    function analyzeReceipt(text) {
+      const entries = parseEntries(text);
+      if (entries.length === 0) throw new Error("No valid JSON or JSONL usage records found.");
+      const rows = entries.map(extractUsage);
+      const totals = { events: rows.length, input: 0, output: 0, cacheWrite: 0, cacheRead: 0, cost: 0, subagentCost: 0, models: new Set(), rewrites: 0 };
+      let prevModel = null;
+      const drivers = [];
+      for (const r of rows) {
+        totals.input += r.input;
+        totals.output += r.output;
+        totals.cacheWrite += r.cacheWrite;
+        totals.cacheRead += r.cacheRead;
+        totals.cost += r.cost;
+        if (r.isSubagent) totals.subagentCost += r.cost;
+        totals.models.add(r.model);
+        if (r.cacheWrite > 20000) totals.rewrites += 1;
+        if (prevModel && prevModel !== r.model) {
+          drivers.push({ title: `Model switch: ${prevModel} → ${r.model}`, detail: "Switching models mid-session invalidates warm prompt cache and triggers a full cache rewrite." });
+        }
+        prevModel = r.model;
+      }
+      if (totals.rewrites > 0) {
+        drivers.push({ title: `${totals.rewrites} large cache rewrite(s) (${totals.cacheWrite.toLocaleString()} tokens)`, detail: "Idle TTL expiration or context mutation caused cold cache writes. Try shorter compact cycles or --cap guards." });
+      }
+      if (totals.subagentCost > 0) {
+        drivers.push({ title: `Subagent spend: $${totals.subagentCost.toFixed(4)}`, detail: "Parallel subagents duplicate base context tokens. Use flash/lite subagents for exploration." });
+      }
+      const cacheTotal = totals.cacheWrite + totals.cacheRead;
+      totals.cacheHitPct = cacheTotal > 0 ? ((totals.cacheRead / cacheTotal) * 100).toFixed(1) : "0.0";
+      return { totals, drivers };
+    }
+
+    if (typeof module !== "undefined" && module.exports) {
+      module.exports = { analyzeReceipt };
+    }
+    if (typeof document === "undefined") return;
+
+    const SAMPLE = [
+      { model: "claude-sonnet-4-5", usage: { input_tokens: 4500, cache_read_input_tokens: 60000, cache_creation_input_tokens: 18000, output_tokens: 1600 } },
+      { model: "claude-opus-4-1", usage: { input_tokens: 8000, cache_read_input_tokens: 20000, cache_creation_input_tokens: 82000, output_tokens: 2700 } },
+      { model: "claude-sonnet-4-5", isSidechain: true, usage: { input_tokens: 2000, cache_read_input_tokens: 30000, cache_creation_input_tokens: 0, output_tokens: 900 } }
+    ].map((x) => JSON.stringify(x)).join("\n");
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+    function render(res) {
+      $("resultCard").classList.remove("hidden");
+      const t = res.totals;
+      $("kpis").innerHTML = `
+        <div class="kpi"><div class="k">Est. Session Cost</div><div class="v">$${t.cost.toFixed(4)}</div></div>
+        <div class="kpi"><div class="k">Total Tokens</div><div class="v blue">${(t.input + t.output + t.cacheWrite + t.cacheRead).toLocaleString()}</div></div>
+        <div class="kpi"><div class="k">Cache Hit Ratio</div><div class="v ${Number(t.cacheHitPct) < 50 ? "amber" : ""}">${t.cacheHitPct}%</div></div>
+        <div class="kpi"><div class="k">Cache Rewrites</div><div class="v ${t.rewrites ? "red" : ""}">${t.rewrites}</div></div>
+      `;
+      $("drivers").innerHTML = (res.drivers.length ? res.drivers : [{ title: "Clean session cost profile", detail: "No mid-session model switches or heavy cache rewrites detected." }])
+        .map((d) => `<div class="driver"><strong>${esc(d.title)}</strong><div style="color:var(--muted);font-size:.88rem;margin-top:4px;">${esc(d.detail)}</div></div>`)
+        .join("") + `
+        <div class="driver" style="border-left-color:var(--accent);background:rgba(99,102,241,.10);">
+          <strong>Need automatic budget caps (<code>agent-receipt run --cap 5</code>) + daily HTML dashboards?</strong>
+          <div style="color:var(--muted);font-size:.88rem;margin-top:4px;">Get the zero-compile Windows Deploy Pack + Claude/Cursor Hook templates on 爱发电 (¥29): <a href="https://afdian.com/item/08e4520eef0711f183a052540025c377" target="_blank" rel="noopener">Open Deploy Pack →</a></div>
+        </div>`;
+    }
+
+    function run() {
+      const raw = $("logInput").value.trim();
+      if (!raw) return;
+      try { render(analyzeReceipt(raw)); }
+      catch (e) {
+        $("resultCard").classList.remove("hidden");
+        $("kpis").innerHTML = "";
+        $("drivers").innerHTML = `<div class="driver" style="border-left-color:var(--red);"><strong>Parse Error:</strong> ${esc(e.message)}</div>`;
+      }
+    }
+
+    $("scanBtn").addEventListener("click", run);
+    $("clearBtn").addEventListener("click", () => { $("logInput").value = ""; $("meta").textContent = ""; $("resultCard").classList.add("hidden"); });
+    $("sampleBtn").addEventListener("click", () => { $("logInput").value = SAMPLE; $("meta").textContent = "Sample: Multi-model switch + cache rewrite"; run(); });
+
+    const dz = $("dropzone"), fi = $("fileInput");
+    dz.addEventListener("click", () => fi.click());
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("dragover"); if (e.dataTransfer.files[0]) readF(e.dataTransfer.files[0]); });
+    fi.addEventListener("change", () => { if (fi.files[0]) readF(fi.files[0]); });
+    function readF(f) {
+      $("meta").textContent = `${f.name} (${Math.round(f.size / 1024)} KB)`;
+      const rd = new FileReader(); rd.onload = () => { $("logInput").value = String(rd.result || ""); run(); }; rd.readAsText(f);
+    }
+  })();
+  </script>
+</body>
+</html>
